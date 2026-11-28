@@ -51,7 +51,7 @@
 </div>
 <% if $Message %><div role="status" class="alert alert-success mb-2">$Message</div><% end_if %>
 
-<% if $Top.TypeChips || $Top.ReferenceFilter || $Top.ShowDoneToggle %>
+<% if $Top.TypeChips || $Top.ReferenceFilter %>
 <div class="fdk-comment-filters flex flex-wrap items-center gap-2 mb-3">
     <% loop $Top.TypeChips %>
     <a href="$Link" hx-get="$Link" hx-target="$Top.HtmxTarget" hx-swap="innerHTML"
@@ -65,18 +65,20 @@
         <% end_loop %>
     </select>
     <% end_if %>
-    <% if $Top.ShowDoneToggle %>
-    <a href="$Top.DoneToggleLink" hx-get="$Top.DoneToggleLink" hx-target="$Top.HtmxTarget" hx-swap="innerHTML"
-       class="link link-hover text-sm ms-auto"><% if $Top.showsDone %><%t Atwx\Flow\Controller\CommentSubController.HIDE_DONE 'Hide done' %><% else %><%t Atwx\Flow\Controller\CommentSubController.SHOW_DONE 'Show done' %><% end_if %></a>
-    <% end_if %>
 </div>
 <% end_if %>
 
 <% if $Top.canEdit && $Items.TotalItems > 1 %>
-    <% include Atwx\\Flow\\Includes\\CommentStreamEntries BulkForm=$Top.StreamBulkForm %>
+    <% include Atwx\\Flow\\Includes\\CommentStreamEntries BulkForm=$Top.StreamBulkForm, WithDone=1 %>
 <% else %>
-    <% include Atwx\\Flow\\Includes\\CommentStreamEntries %>
+    <% include Atwx\\Flow\\Includes\\CommentStreamEntries WithDone=1 %>
 <% end_if %>
+
+<% if $Top.ShowDoneToggle %><% if $Top.showsDone || $Top.DoneCount %>
+<p class="fdk-comment-done-toggle mt-3">
+    <a href="$Top.DoneToggleLink" hx-get="$Top.DoneToggleLink" hx-target="$Top.HtmxTarget" hx-swap="innerHTML" class="link link-hover text-sm"><% if $Top.showsDone %><%t Atwx\Flow\Controller\CommentSubController.HIDE_DONE 'Hide done' %><% else %><%t Atwx\Flow\Controller\CommentSubController.SHOW_DONE_COUNT 'Show {count} done' count=$Top.DoneCount %><% end_if %></a>
+</p>
+<% end_if %><% end_if %>
 
 <% if $Items.MoreThanOnePage %>
 <div class="fdk-pagination flex justify-center mt-4">

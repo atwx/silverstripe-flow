@@ -1,6 +1,7 @@
 <%-- Comments as a stream: meta line, date, kind and responsible member, text;
      highlighted: open appointments and important ones. $BulkForm: id of the
-     form the checkboxes belong to (empty: no checkboxes). --%>
+     form the checkboxes belong to (empty: no checkboxes). $WithDone: follow-ups
+     and to-dos get a box "done" (CommentSubController::toggledone). --%>
 <div class="fdk-comment-stream flex flex-col gap-2">
     <% loop $Top.ItemRows %>
     <article id="fdk-row-$ID" class="fdk-comment card card-sm bg-base-100 shadow-sm<% if $Record.StreamHighlight %> fdk-comment-highlight border-l-4 border-primary<% end_if %>">
@@ -8,6 +9,15 @@
             <% if $Up.BulkForm %>
             <input type="checkbox" class="checkbox checkbox-sm mt-1" name="ids[]" value="$ID" form="$Up.BulkForm"
                    aria-label="<%t Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskController.LABEL_SELECT_RECORD 'Select record' %> $ID">
+            <% end_if %>
+            <% if $Up.WithDone && $Record.canBeDone && $Top.canEdit %>
+            <label class="fdk-comment-done flex flex-col items-center gap-0.5 text-xs text-base-content/60 cursor-pointer mt-0.5">
+                <input type="checkbox" class="checkbox checkbox-sm"<% if $Record.IsDone %> checked<% end_if %>
+                       hx-post="$Top.ToggleDoneLink($ID)" hx-target="$Top.HtmxTarget" hx-swap="innerHTML"
+                       hx-vals='{"SecurityID": "$Top.SecurityTokenValue"}'
+                       aria-label="<%t Atwx\Flow\Controller\CommentSubController.MARK_DONE 'Mark as done' %>: $Record.OpenLine.ATT">
+                <span aria-hidden="true"><%t Atwx\Flow\Controller\CommentSubController.DONE_SHORT 'done' %></span>
+            </label>
             <% end_if %>
             <div class="flex-1 min-w-0">
                 <% if $Top.ShowTypes && $Record.TypeLabel %>

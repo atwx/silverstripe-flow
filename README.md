@@ -547,19 +547,28 @@ each can be switched off (Archivschule: all off, a plain stream):
 Atwx\Flow\Controller\CommentSubController:
   display: 'stream'
   stream_open: true             # "Offen (n)": open to-dos, follow-ups, appointments with a checkbox to tick off
-  stream_types: true            # icon + type label per entry, filter chips "Alle" + types (off: no type in the form)
+  stream_types: true            # icon + type label per entry, filter chips "Alle" + the types in use (off: no type in the form)
   stream_references: true       # references to further records (form, labels, filter)
-  stream_done_toggle: true      # "erledigte einblenden" (done entries hidden by default)
-  stream_followup_action: true  # row action "Wiedervorlage": date + member, turns the entry into a follow-up
+  stream_done_toggle: true      # "N erledigte einblenden" below the list (done entries hidden by default)
+  stream_followup_action: true  # menu action "Wiedervorlage": date + member, turns the entry into a follow-up
 ```
 
 - **Open:** open entries of the kinds to-do, follow-up and appointment are
   listed above the stream ("To-Do · Zeugnis anfordern · fällig 20.11. · AB")
   instead of in it. The checkbox marks one as done without leaving the page
-  (POST `comments/<record>/toggledone/<id>` with security token).
-- **Types:** the catalog `flow_comment_type` is kept as `Atwx\Flow\Model\CommentType`
+  (POST `comments/<record>/toggledone/<id>` with security token). Follow-ups
+  and to-dos in the stream (e.g. done ones, or all without `stream_open`) have
+  a box "erledigt" at the entry as well.
+- **Actions:** in the stream all actions of an entry are in its menu "⋯":
+  edit, "Wiedervorlage" (also to change date and member of a follow-up) and
+  delete (with a question). There is no "View": the entry is shown in full.
+  The table display keeps the actions of a list.
+- **Types:** the chips offer only the types the record's comments use ("Alle"
+  plus those; no comments, no chips). The catalog `flow_comment_type` is kept as `Atwx\Flow\Model\CommentType`
   with an `Icon` (Lucide name from the kit's icon set, chosen in the catalog
   form; existing entries are moved on `dev/build`). Filter: `?type=<code>`.
+- **Done entries:** hidden by default; the link below the list shows how many
+  ("3 erledigte einblenden").
 - **References ("tags"):** a comment may refer to further records, stored in
   `Flow_CommentReference` (comment, class and ID). The selectable records come
   from the comment record (see `Comment::recordFor()`):

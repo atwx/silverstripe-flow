@@ -272,15 +272,22 @@ class CommentSubController extends FrontdeskSubController
             'Link' => $this->streamLink(['type' => null]),
             'Active' => $current === '',
         ]));
-        foreach (Catalogs::singleton()->all(Comment::TYPE_CATALOG)->filter('Active', true) as $entry) {
+        // Only types the comments of this record use (and the chosen one)
+        $record = $this->commentRecord();
+        $used = $record ? array_map('intval', Comment::forRecord($record)->columnUnique('TypeID')) : [];
+        foreach (Catalogs::singleton()->all(Comment::TYPE_CATALOG) as $entry) {
+            $chosen = $current === (string) $entry->Code;
+            if (!$chosen && !in_array((int) $entry->ID, $used, true)) {
+                continue;
+            }
             $chips->push(ArrayData::create([
                 'Title' => $entry->getLabel(),
                 'Icon' => (string) $entry->getField('Icon'),
                 'Link' => $this->streamLink(['type' => (string) $entry->Code]),
-                'Active' => $current === (string) $entry->Code,
+                'Active' => $chosen,
             ]));
         }
-        return $chips->count() > 2 ? $chips : ArrayList::create();
+        return $chips->count() > 1 ? $chips : ArrayList::create();
     }
 
     /**
@@ -316,6 +323,17 @@ class CommentSubController extends FrontdeskSubController
     {
         $record = $this->commentRecord();
         return $record ? Comment::referencesTitleFor($record) : '';
+    }
+
+    /**
+     * Number of done entries hidden (stream filters applied), for "N done
+     * entries: show".
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function DoneCount(): int
+    {
+        $record = $this->commentRecord();
+        return $record ? $this->applyStreamFilters(Comment::forRecord($record))->filter('IsDone', 1)->count() : 0;
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
@@ -440,19 +458,34 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
-     * Edit and delete, plus "Follow-up" in the stream (not for open follow-ups).
+     * In the stream all in the menu "⋯": edit, follow-up (date and member
+     * responsible, also for follow-ups) and delete (with a question); no
+     * "View", the entry is shown in full. The table keeps the actions of the list.
      *
      * @return array<int, RowAction>
      */
     protected function defineRowActions(DataObject $record): array
     {
-        $actions = parent::defineRowActions($record);
-        $openFollowUp = $record instanceof Comment && $record->Kind === Comment::FOLLOW_UP && !$record->IsDone;
-        if ($this->streamFeature('stream_followup_action') && $this->canEdit() && !$openFollowUp) {
-            $label = _t(self::class . '.ACTION_FOLLOW_UP', 'Follow-up');
-            array_splice($actions, 1, 0, [
-                RowAction::htmx($label, $this->Link('followup/' . $record->ID))->withIcon('alarm-clock')->direct(),
-            ]);
+        if (!$this->isStream()) {
+            return parent::defineRowActions($record);
+        }
+        if (!$this->canEdit()) {
+            return [];
+        }
+        $actions = [
+            RowAction::htmx(
+                _t(FrontdeskController::class . '.ACTION_EDIT', 'Edit'),
+                $this->Link('edit/' . $record->ID)
+            )->withIcon('pencil'),
+        ];
+        if ($this->streamFeature('stream_followup_action')) {
+            $actions[] = RowAction::htmx(
+                _t(self::class . '.ACTION_FOLLOW_UP', 'Follow-up'),
+                $this->Link('followup/' . $record->ID)
+            )->withIcon('alarm-clock');
+        }
+        if ($record->canDelete()) {
+            $actions[] = RowAction::delete($this->Link('delete/' . $record->ID));
         }
         return $actions;
     }
