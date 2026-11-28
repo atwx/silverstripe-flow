@@ -233,6 +233,18 @@ App\Controllers\StudentController:
     flowrevoke: 'links'       # Bearbeitungslink widerrufen
 ```
 
+In the layout "cards and tabs" these are a row of buttons on top of their
+tab. "Schreiben erstellen" and "Mail schreiben" can also sit in the head of
+the lists of letters and mails (frontdesk-kit `record_action_sublists`; a
+project subclass of the sub-controller matches too):
+
+```yaml
+App\Controllers\StudentController:
+  record_action_sublists:
+    flowdocument: 'Atwx\Flow\Controller\CaseDocumentSubController'
+    flowmail: 'Atwx\Flow\Controller\CaseMailSubController'
+```
+
 ### Layout "cards and tabs" and the status card
 
 With the kit's `RecordPages::layout('tabs')` a case controller shows status
