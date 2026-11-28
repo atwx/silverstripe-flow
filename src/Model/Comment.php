@@ -313,6 +313,14 @@ class Comment extends DataObject
     }
 
     /**
+     * Follow-ups and to-dos can be ticked off in the stream.
+     */
+    public function canBeDone(): bool
+    {
+        return in_array((string) $this->Kind, [self::FOLLOW_UP, self::TODO], true);
+    }
+
+    /**
      * Line of the "Open" area: "To-do · Zeugnis anfordern · fällig 20.11. · AB".
      */
     public function getOpenLine(): string

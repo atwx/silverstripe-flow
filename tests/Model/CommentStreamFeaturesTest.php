@@ -231,7 +231,7 @@ class CommentStreamFeaturesTest extends SapphireTest
     {
         $memo = $this->comment(['Text' => 'Rückmeldung Bramley']);
         $sub = $this->sub();
-        $labels = $sub->RowActionsFor($memo)->DirectActions->column('Label');
+        $labels = $sub->RowActionsFor($memo)->DropdownActions->column('Label');
         $this->assertContains('Wiedervorlage', $labels);
 
         $data = ['ID' => $memo->ID, 'DueDate' => '2026-11-25', 'MemberID' => $this->olga->ID];
@@ -241,8 +241,44 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertSame('2026-11-25', $memo->DueDate);
         $this->assertSame($this->olga->ID, (int) $memo->MemberID);
         $this->assertFalse((bool) $memo->IsDone);
-        $labels = $this->sub()->RowActionsFor($memo)->DirectActions->column('Label');
-        $this->assertNotContains('Wiedervorlage', $labels, 'already an open follow-up');
+        $labels = $this->sub()->RowActionsFor($memo)->DropdownActions->column('Label');
+        $this->assertContains('Wiedervorlage', $labels, 'also to change date and member of a follow-up');
+    }
+
+    public function testStreamActionsInTheMenuDoneBoxesAndUsedTypes(): void
+    {
+        $this->assertSame(0, $this->sub()->TypeChips()->count(), 'no comments, no chips');
+        $memo = $this->comment(['Text' => 'Notiz']);
+        $todo = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Erledigt', 'IsDone' => true]);
+        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Auch erledigt', 'IsDone' => true]);
+
+        $actions = $this->sub()->RowActionsFor($memo);
+        $this->assertSame(0, $actions->DirectActions->count(), 'no buttons at the entry');
+        $this->assertSame(['Bearbeiten', 'Wiedervorlage', 'Löschen'], $actions->DropdownActions->column('Label'));
+        Config::modify()->set(CommentSubController::class, 'display', 'table');
+        $this->assertContains('Anzeigen', array_merge(
+            $this->sub()->RowActionsFor($memo)->DirectActions->column('Label'),
+            $this->sub()->RowActionsFor($memo)->DropdownActions->column('Label')
+        ), 'the table keeps its actions');
+        Config::modify()->set(CommentSubController::class, 'display', 'stream');
+
+        // Only types in use: memos → Alle, Memo; with a call also Telefonat
+        $this->assertSame(['Alle', 'Memo'], $this->sub()->TypeChips()->column('Title'));
+        $html = $this->html();
+        $this->assertStringContainsString('2 erledigte einblenden', $html, 'link with the number, below the list');
+        $this->assertGreaterThan(strpos($html, 'fdk-comment-stream'), strpos($html, 'fdk-comment-done-toggle'));
+        $this->comment(['Text' => 'Rückruf', 'TypeID' => $this->phoneType()->ID]);
+        $this->assertSame(['Alle', 'Memo', 'Telefonat'], $this->sub()->TypeChips()->column('Title'));
+
+        $html = $this->html(['done' => '1']);
+        $this->assertStringContainsString('erledigte ausblenden', $html);
+        $this->assertMatchesRegularExpression(
+            '/<input type="checkbox" class="checkbox checkbox-sm" checked\s+'
+                . 'hx-post="[^"]*toggledone\/' . $todo->ID . '[?"]/',
+            $html,
+            'done box at the to-do'
+        );
+        $this->assertStringNotContainsString('toggledone/' . $memo->ID, $html, 'not at a memo');
     }
 
     public function testSimpleStreamWithoutFeatures(): void

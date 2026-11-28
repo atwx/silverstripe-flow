@@ -355,6 +355,8 @@ de:
     TEXT_TOO_LONG: 'Bitte höchstens {max} Zeichen.'
     TEXT_REQUIRED: 'Bitte einen Text eingeben.'
   Atwx\Flow\Controller\CommentSubController:
+    SHOW_DONE_COUNT: '{count} erledigte einblenden'
+    DONE_SHORT: 'erledigt'
     OPEN: 'Offen'
     MARK_DONE: 'Als erledigt markieren'
     SHOW_DONE: 'erledigte einblenden'
