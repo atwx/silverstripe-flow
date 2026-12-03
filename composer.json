@@ -22,7 +22,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "atwx/silverstripe-frontdesk-kit": "dev-main"
+                    "atwx/silverstripe-frontdesk-kit": "0.3.x-dev"
                 }
             }
         },
@@ -33,7 +33,7 @@
     ],
     "require": {
         "php": "^8.4",
-        "atwx/silverstripe-frontdesk-kit": "dev-main",
+        "atwx/silverstripe-frontdesk-kit": "^0.2 || ^0.3",
         "silverstripe/admin": "^3",
         "silverstripe/framework": "^6",
         "symfony/yaml": "^7.3"
@@ -71,7 +71,10 @@
         "sort-packages": true
     },
     "extra": {
-        "expose": []
+        "expose": [],
+        "branch-alias": {
+            "dev-main": "0.1.x-dev"
+        }
     },
     "minimum-stability": "dev",
     "prefer-stable": true,
