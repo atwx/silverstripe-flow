@@ -3,9 +3,9 @@
 namespace Atwx\Flow\Tests\Controller;
 
 use Atwx\Flow\Config\ConfigImporter;
-use Atwx\Flow\Controller\CommentSubController;
+use Atwx\Flow\Controller\TaskSubController;
 use Atwx\Flow\Controller\FollowUpController;
-use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Tests\Stubs\TestCourse;
 use Atwx\Flow\Tests\Stubs\TestCourseController;
 use Atwx\Flow\Tests\Stubs\TestParticipant;
@@ -87,9 +87,9 @@ class FollowUpPagesTest extends SapphireTest
     /**
      * @param array<string, mixed> $data
      */
-    private function comment(array $data): Comment
+    private function comment(array $data): Task
     {
-        $comment = Comment::create(array_merge([
+        $comment = Task::create(array_merge([
             'RecordClass' => TestParticipant::class,
             'RecordID' => $this->ruth->ID,
         ], $data));
@@ -117,13 +117,13 @@ class FollowUpPagesTest extends SapphireTest
     public function testToDoPageHasMyListAndTheBasket(): void
     {
         $this->comment([
-            'Kind' => Comment::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID, 'DueDate' => '2026-05-01',
+            'Kind' => Task::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID, 'DueDate' => '2026-05-01',
         ]);
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Im Korb']);
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Von Kai', 'MemberID' => $this->kai->ID]);
-        $this->comment(['Kind' => Comment::FOLLOW_UP, 'Text' => 'Keine To-Do', 'MemberID' => $this->olga->ID]);
+        $this->comment(['Kind' => Task::TODO, 'Text' => 'Im Korb']);
+        $this->comment(['Kind' => Task::TODO, 'Text' => 'Von Kai', 'MemberID' => $this->kai->ID]);
+        $this->comment(['Kind' => Task::FOLLOW_UP, 'Text' => 'Keine To-Do', 'MemberID' => $this->olga->ID]);
         $this->comment([
-            'Kind' => Comment::TODO, 'Text' => 'Erledigt', 'MemberID' => $this->olga->ID, 'IsDone' => true,
+            'Kind' => Task::TODO, 'Text' => 'Schon fertig', 'MemberID' => $this->olga->ID, 'IsDone' => true,
         ]);
 
         $html = (string) $this->request('todos')->getBody();
@@ -134,13 +134,13 @@ class FollowUpPagesTest extends SapphireTest
         $this->assertStringContainsString('Im Korb', $html);
         $this->assertStringNotContainsString('Von Kai', $html);
         $this->assertStringNotContainsString('Keine To-Do', $html);
-        $this->assertStringNotContainsString('Erledigt', $html);
+        $this->assertStringNotContainsString('Schon fertig', $html);
         $this->assertSame(1, substr_count($html, '>Übernehmen</button>'), 'take over only in the basket');
         $this->assertStringContainsString('Nach Nutzer', $html);
         $this->assertStringNotContainsString('fdk-list-views', $html, 'no view chips');
         $this->assertStringNotContainsString('fdk-filter-bar', $html, 'no filter bar');
         $this->assertStringContainsString(
-            'test-participants/comments/' . $this->ruth->ID . '/edit/',
+            'test-participants/tasks/' . $this->ruth->ID . '/edit/',
             $html,
             'edit in the comments of the record'
         );
@@ -159,7 +159,7 @@ class FollowUpPagesTest extends SapphireTest
 
     public function testOtherMemberTitleAndRedirects(): void
     {
-        $this->comment(['Kind' => Comment::FOLLOW_UP, 'Text' => 'Nachfassen', 'MemberID' => $this->kai->ID]);
+        $this->comment(['Kind' => Task::FOLLOW_UP, 'Text' => 'Nachfassen', 'MemberID' => $this->kai->ID]);
         $html = (string) $this->request('followups', ['member' => (string) $this->kai->ID])->getBody();
         $this->assertStringContainsString('Wiedervorlagen von Kai Klein', $html);
 
@@ -177,9 +177,9 @@ class FollowUpPagesTest extends SapphireTest
 
     public function testTickTakeAndRemoveWithToken(): void
     {
-        $mine = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
-        $basket = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Im Korb']);
-        $gone = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Weg']);
+        $mine = $this->comment(['Kind' => Task::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
+        $basket = $this->comment(['Kind' => Task::TODO, 'Text' => 'Im Korb']);
+        $gone = $this->comment(['Kind' => Task::TODO, 'Text' => 'Weg']);
 
         SecurityToken::enable();
         $this->session = new Session([SecurityToken::inst()->getName() => 'test-token']);
@@ -193,23 +193,23 @@ class FollowUpPagesTest extends SapphireTest
         } finally {
             SecurityToken::disable();
         }
-        $this->assertTrue((bool) Comment::get()->byID($mine->ID)->IsDone);
-        $this->assertSame($this->olga->ID, (int) Comment::get()->byID($basket->ID)->MemberID);
-        $this->assertNull(Comment::get()->byID($gone->ID));
+        $this->assertTrue((bool) Task::get()->byID($mine->ID)->IsDone);
+        $this->assertSame($this->olga->ID, (int) Task::get()->byID($basket->ID)->MemberID);
+        $this->assertNull(Task::get()->byID($gone->ID));
     }
 
-    public function testCommentFormReturnsToThePage(): void
+    public function testTaskFormReturnsToThePage(): void
     {
-        $comment = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
+        $comment = $this->comment(['Kind' => Task::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
         $parent = TestParticipantController::create();
-        $request = new HTTPRequest('POST', 'test-participants/comments/' . $this->ruth->ID, [], [
+        $request = new HTTPRequest('POST', 'test-participants/tasks/' . $this->ruth->ID, [], [
             'ID' => $comment->ID, 'BackURL' => 'followups/todos?member=1',
         ]);
         $request->setSession(new Session([]));
         $parent->setRequest($request);
-        $sub = CommentSubController::create()->setParentContext($parent, (int) $this->ruth->ID);
+        $sub = TaskSubController::create()->setParentContext($parent, (int) $this->ruth->ID);
         $sub->setRequest($request);
-        $link = new \ReflectionMethod(CommentSubController::class, 'afterSaveLink');
+        $link = new \ReflectionMethod(TaskSubController::class, 'afterSaveLink');
         $this->assertSame('followups/todos?member=1', $link->invoke($sub));
 
         $request = new HTTPRequest('POST', 'x', [], ['BackURL' => 'https://evil.example/']);

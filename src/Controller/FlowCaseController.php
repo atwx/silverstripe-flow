@@ -15,6 +15,7 @@ use Atwx\Flow\Model\DocumentTemplate;
 use Atwx\Flow\Model\FieldGroup;
 use Atwx\Flow\Model\FieldPermission;
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\LinkAccess;
 use Atwx\Flow\Model\Note;
 use Atwx\Flow\Model\Phase;
@@ -380,6 +381,7 @@ abstract class FlowCaseController extends FrontdeskController
         'links',
         'documents',
         'comments',
+        'tasks',
         'checklist',
         'mails',
     ];
@@ -423,6 +425,14 @@ abstract class FlowCaseController extends FrontdeskController
     public function comments(HTTPRequest $request): CommentSubController
     {
         return CommentSubController::create()->setParentContext($this, (int) $request->param('ID'));
+    }
+
+    /**
+     * Forms of the tasks shown in the comment stream (not a sub-list of its own).
+     */
+    public function tasks(HTTPRequest $request): TaskSubController
+    {
+        return TaskSubController::create()->setParentContext($this, (int) $request->param('ID'));
     }
 
     public function documents(HTTPRequest $request): CaseDocumentSubController
@@ -577,7 +587,7 @@ abstract class FlowCaseController extends FrontdeskController
         } elseif ($assignees) {
             $rows->push(ArrayData::create([
                 'Label' => _t(self::class . '.RESPONSIBLE', 'Responsible'),
-                'Value' => implode(' / ', array_map(fn ($a) => Comment::initials($a[1]), $assignees)),
+                'Value' => implode(' / ', array_map(fn ($a) => Task::initials($a[1]), $assignees)),
                 'Type' => 'text',
             ]));
         }
@@ -909,31 +919,44 @@ abstract class FlowCaseController extends FrontdeskController
         foreach (StatusChange::get()->filter($case) as $change) {
             $entries->push($this->statusChangeEntry($change));
         }
-        $comments = Comment::forRecord(Comment::recordFor($record));
-        foreach ($comments as $comment) {
+        $holder = Comment::recordFor($record);
+        foreach (Comment::forRecord($holder) as $comment) {
             $creator = $comment->CreatedBy();
-            $title = $comment->DueDate
-                ? _t(self::class . '.TIMELINE_COMMENT_DATED', '{kind} on {date}: {text}', [
-                    'kind' => $comment->getKindLabel(),
-                    'date' => $comment->getDueLabel(),
-                    'text' => $comment->Text,
-                ])
-                : _t(self::class . '.TIMELINE_COMMENT', '{kind}: {text}', [
-                    'kind' => $comment->getKindLabel(),
-                    'text' => $comment->Text,
-                ]);
             $entries->push(TimelineEntry::create(
                 (string) $comment->Created,
+                _t(self::class . '.TIMELINE_COMMENT', '{kind}: {text}', [
+                    'kind' => $comment->getTypeLabel() ?: _t(Comment::class . '.SINGULARNAME', 'Comment'),
+                    'text' => $comment->Text,
+                ]),
+                '',
+                $creator->exists() ? (string) $creator->getName() : '',
+                'comment'
+            ));
+        }
+        foreach (Task::forRecord($holder) as $task) {
+            $creator = $task->CreatedBy();
+            $title = $task->DueDate
+                ? _t(self::class . '.TIMELINE_COMMENT_DATED', '{kind} on {date}: {text}', [
+                    'kind' => $task->getKindLabel(),
+                    'date' => $task->getDueLabel(),
+                    'text' => $task->getDisplayText(),
+                ])
+                : _t(self::class . '.TIMELINE_COMMENT', '{kind}: {text}', [
+                    'kind' => $task->getKindLabel(),
+                    'text' => $task->getDisplayText(),
+                ]);
+            $entries->push(TimelineEntry::create(
+                (string) $task->Created,
                 $title,
                 '',
                 $creator->exists() ? (string) $creator->getName() : '',
                 'comment'
             ));
-            if ($comment->IsDone && $comment->DoneAt) {
-                $doneBy = $comment->DoneBy();
+            if ($task->IsDone && $task->DoneAt) {
+                $doneBy = $task->DoneBy();
                 $entries->push(TimelineEntry::create(
-                    (string) $comment->DoneAt,
-                    _t(self::class . '.TIMELINE_COMMENT_DONE', 'Done: {text}', ['text' => $comment->Text]),
+                    (string) $task->DoneAt,
+                    _t(self::class . '.TIMELINE_COMMENT_DONE', 'Done: {text}', ['text' => $task->getDisplayText()]),
                     '',
                     $doneBy->exists() ? (string) $doneBy->getName() : '',
                     'comment'

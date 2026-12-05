@@ -442,43 +442,50 @@ SilverStripe\Core\Injector\Injector:
 
 ## Comments, follow-ups and to-dos
 
-Comments (`Comment`) belong to any record: case files, but also persons,
-schools or anything else with a frontdesk controller. Each comment has:
+Comments (`Comment`) and tasks (`Task`) belong to any record: case files, but
+also persons, schools or anything else with a frontdesk controller.
 
-- **Kind:** *Memo*, *Wiedervorlage* (follow-up), *To-Do* or *Termin*
-  (appointment). The kind, not the type name, decides in which lists an entry
-  appears.
+A **comment** is a note:
+
 - **Type:** an entry of the catalog `flow_comment_type` (*Kommentartypen*,
   maintained under the catalogs; the default entry, *Memo* on a new
   installation, is preset).
 - **Text:** up to 2000 characters (`Comment.max_length`).
-- **Date and time:** both optional.
-- **Responsible member:** optional.
-- **Marks:** *Wichtig* (important) and *Erledigt* (done).
+- **Marks:** *Wichtig* (pinned: first in the list and highlighted) and
+  *Archiviert* (hidden until shown).
 - **Author:** the author stays when someone else edits the comment
   (`CreatedBy`, `LastEditedBy`).
 
-The sub-list *Kommentare* shows entries with a date from today on first (by
-date), then the important ones, then the rest (latest change first). Entries
-that are no memos show the kind and the member responsible in front of the
-text: *Wiedervorlage (Anna): Schule anrufen*. Follow-ups and to-dos are marked
-as done instead of deleted. Creating and closing appear in the timeline of a
-case file, and comments are deleted with their record.
+A **task** is something to do:
 
-Every `FlowCaseController` has the sub-list. Other records get it in two
-lines:
+- **Kind:** *To-Do*, *Wiedervorlage* (follow-up) or *Termin* (appointment).
+  The kind decides in which lists a task appears.
+- **Text**, **date and time** (both optional), **member responsible**
+  (optional) and **done** (who ticked it off when).
+- **Comment:** optional. A task may belong to a comment, e.g. a follow-up on
+  a phone call; without its own text it shows the comment's text. Tasks are
+  also created on their own, and by follow-up rules.
+
+Tasks are ticked off instead of deleted, comments are archived. Creating and
+closing tasks appear in the timeline of a case file; comments and tasks are
+deleted with their record (deleting a comment keeps its tasks, with the
+comment's text).
+
+Every `FlowCaseController` has the sub-list of comments
+(`<segment>/comments/<ID>`) and the task forms (`<segment>/tasks/<ID>`,
+`TaskSubController`). Other records get both in two lines:
 
 ```yaml
 App\Models\School:
   extensions:
-    - Atwx\Flow\Extension\CommentsExtension          # comments, deleted with the record
+    - Atwx\Flow\Extension\CommentsExtension          # comments and tasks, deleted with the record
 App\Controllers\SchoolController:
   extensions:
-    - Atwx\Flow\Extension\CommentsControllerExtension  # sub-list <segment>/comments/<ID>
+    - Atwx\Flow\Extension\CommentsControllerExtension  # <segment>/comments/<ID> and <segment>/tasks/<ID>
 ```
 
-A record can keep its comments on another record. For example, a student
-record can use the comments of its child. To do so, give the model a method
+A record can keep its comments and tasks on another record. For example, a
+student record can use those of its child. To do so, give the model a method
 `flowCommentRecord(): DataObject` (see `Comment::recordFor()`). The sub-list,
 the follow-ups that rules create and the timeline then all use that record.
 Its class needs `CommentsExtension`. A controller can also map the record with
@@ -488,7 +495,7 @@ own sub-list.
 `Comment::ensureDefaultType()` creates the type *Memo* when the catalog is
 empty, e.g. after a seeder has emptied the catalogs.
 
-Follow-up rules create follow-ups when a case file enters a status:
+Follow-up rules create follow-ups (tasks) when a case file enters a status:
 
 ```yaml
     follow_ups:
@@ -500,8 +507,8 @@ Follow-up rules create follow-ups when a case file enters a status:
         close_on_leave: true         # default: closed when the status is left
 ```
 
-`FollowUpController` lists the open follow-ups and to-dos of all records whose
-list the member may view. Route it in the project:
+`FollowUpController` lists the open tasks of all records whose list the
+member may view. Route it in the project:
 
 ```yaml
 SilverStripe\Control\Director:
@@ -515,28 +522,38 @@ SilverStripe\Control\Director:
 - **Bulk actions:** *Als erledigt markieren* and *Übernehmen* (enters the
   member as responsible).
 
-**Upgrading from follow-ups:** follow-ups of earlier versions (`FollowUp`,
-table `Flow_FollowUp`) become comments of kind follow-up on `sake db:build`.
-The old table is renamed to `_obsolete_Flow_FollowUp`. In code:
+**Upgrading from tasks as comments:** earlier versions kept to-dos,
+follow-ups and appointments as comments of a kind (`Comment.Kind`). On
+`sake db:build` they become tasks (`Flow_Task`) with the comment's text and
+the comment is removed; a comment with references stays as a note and gets
+the task. Done memos become archived. The old columns of `Flow_Comment` are
+dropped. In code:
 
-- `FollowUp` becomes `Comment` with `Kind` `followup`.
-- `CaseClass` and `CaseID` become `RecordClass` and `RecordID`.
-- `FlowFollowUps()` becomes `FlowComments()`.
-- `FollowUpSubController` becomes `CommentSubController`, segment `comments`
-  instead of `followups`.
+- `Comment::TODO`, `FOLLOW_UP`, `APPOINTMENT` become `Task::TODO`,
+  `Task::FOLLOW_UP`, `Task::APPOINTMENT`; `Comment::TASK_KINDS` becomes
+  `Task::DUE_KINDS`.
+- `Comment.IsDone` becomes `Task.IsDone` for tasks and `Comment.IsArchived`
+  for comments.
+- Config `stream_open` becomes `stream_tasks`, `stream_done_toggle`
+  becomes `stream_archive`; `stream_followup_action` and
+  `Comment.done_kinds` are gone (a task is added to a comment from its
+  menu; `stream_pin` switches pinning and that menu entry).
+- Edit links of the work list go to `<segment>/tasks/<ID>/edit/<task ID>`.
+
+**Upgrading from follow-ups:** follow-ups of the first versions (`FollowUp`,
+table `Flow_FollowUp`) become tasks of kind follow-up on `sake db:build`.
+The old table is renamed to `_obsolete_Flow_FollowUp`.
 
 `Note` stays the unchangeable note in the timeline of a case file.
 
-### Comment stream and deleting several
+### Comment stream, tasks and selection
 
 Instead of a table, the comments of a record and the work list `/followups`
 can be shown as a stream: a meta line "date // author // type" (the author
-stays when someone else edits the entry; "bearbeitet von …" is added), the date of
-appointments and follow-ups, the kind with the responsible member in bold
-("Wiedervorlage (Olga):") and the text with its line breaks. Open
-appointments come first, then important comments (both highlighted), then the
-rest, newest first. In `/followups` each entry links to its record; the view
-"Meine Termine" lists the appointments.
+stays when someone else edits the entry; "bearbeitet von …" is added) and the
+text with its line breaks. Pinned comments come first and are highlighted,
+then the rest, newest first. In `/followups` each task links to its record;
+the view "Meine Termine" lists the appointments.
 
 ```yaml
 Atwx\Flow\Controller\CommentSubController:
@@ -546,49 +563,40 @@ Atwx\Flow\Controller\FollowUpController:
   stream_width: 'lg:w-1/2'   # width of the stream on large screens, '' for full width
 ```
 
-Several comments are deleted at once with the checkboxes and "Ausgewählte
-löschen" (stream) or the bulk action "Löschen" in `/followups` (table and
-stream), after one confirmation and with the same rights as deleting one.
-
-### Open entries, types, references and follow-ups in the stream
-
-In the stream display of a record's comments, five parts are on by default;
-each can be switched off (Archivschule: all off, a plain stream):
+The stream display has these parts, each on by default and each can be
+switched off (Archivschule: all off, a plain stream):
 
 ```yaml
 Atwx\Flow\Controller\CommentSubController:
   display: 'stream'
-  stream_open: true             # "Offen (n)": open to-dos, follow-ups, appointments with a checkbox to tick off
-  stream_types: true            # icon + type label per entry, filter chips "Alle" + the types in use (off: no type in the form)
-  stream_references: true       # references to further records (form, labels, filter)
-  stream_done_toggle: true      # "N erledigte einblenden" below the list (done entries hidden by default)
-  stream_followup_action: true  # menu action "Wiedervorlage": date + member, turns the entry into a follow-up
+  stream_tasks: true       # "Aufgaben" above the stream: to-dos, follow-ups, appointments, each kind for itself
+  stream_types: true       # icon + type label per entry, filter chips "Alle" + the types in use (off: no type in the form)
+  stream_references: true  # references to further records (form, labels, filter)
+  stream_archive: true     # button "Archivieren" at each entry, "Ausgewählte archivieren", "N archivierte einblenden"
+  stream_pin: true         # button "Anpinnen (wichtig)" at each entry, menu entry "Aufgabe / Wiedervorlage"
 ```
 
-- **Open:** open entries of the kinds to-do, follow-up and appointment are
-  listed above the stream ("To-Do · Zeugnis anfordern · fällig 20.11. · AB")
-  instead of in it. The checkbox marks one as done without leaving the page
-  (POST `comments/<record>/toggledone/<id>` with security token). Follow-ups
-  and to-dos in the stream (e.g. done ones, or all without `stream_open`) have
-  a box "erledigt" at the entry as well.
-- **Done kinds:** which kinds get the box "erledigt" is set on the comment,
-  default follow-ups and to-dos. With memos, plain comments can be ticked off
-  too and are then hidden below the list like done tasks:
-
-  ```yaml
-  Atwx\Flow\Model\Comment:
-    done_kinds: [memo, followup, todo]
-  ```
-- **Actions:** in the stream all actions of an entry are in its menu "⋯":
-  edit, "Wiedervorlage" (also to change date and member of a follow-up) and
-  delete (with a question). There is no "View": the entry is shown in full.
-  The table display keeps the actions of a list.
+- **Tasks:** above the comments, one group per kind (*To-Dos*,
+  *Wiedervorlagen*, *Termine*; only kinds with tasks), earliest date first,
+  each with date, text, the initials of the member responsible and buttons to
+  tick it off (POST `comments/<record>/toggletask/<id>` with security token)
+  and to edit it. Buttons "+ To-Do", "+ Wiedervorlage", "+ Termin" add one
+  (`tasks/<record>/add?kind=…`); "N erledigte einblenden" shows the done
+  ones. A task of a comment is marked with a speech bubble; the comment shows
+  its tasks as labels ("Wiedervorlage 25.11. · OO").
+- **Buttons at a comment:** pin (marks it important) and archive, on the
+  right next to the menu "⋯" (edit, "Aufgabe / Wiedervorlage" for a task on
+  this comment, delete with a question). There is no "View": the entry is
+  shown in full. The table display keeps the actions of a list.
+- **Selection:** a checkbox at each comment; "Ausgewählte archivieren" and
+  "Ausgewählte löschen" appear only once one is ticked (deleting asks once,
+  with the same rights as deleting one).
 - **Types:** the chips offer only the types the record's comments use ("Alle"
-  plus those; no comments, no chips). The catalog `flow_comment_type` is kept as `Atwx\Flow\Model\CommentType`
-  with an `Icon` (Lucide name from the kit's icon set, chosen in the catalog
-  form; existing entries are moved on `dev/build`). Filter: `?type=<code>`.
-- **Done entries:** hidden by default; the link below the list shows how many
-  ("3 erledigte einblenden").
+  plus those; no comments, no chips). The catalog `flow_comment_type` is kept
+  as `Atwx\Flow\Model\CommentType` with an `Icon` (Lucide name from the
+  kit's icon set, chosen in the catalog form). Filter: `?type=<code>`.
+- **Archived comments:** hidden by default; the link below the list shows how
+  many ("3 archivierte einblenden").
 - **References ("tags"):** a comment may refer to further records, stored in
   `Flow_CommentReference` (comment, class and ID). The selectable records come
   from the comment record (see `Comment::recordFor()`):
@@ -609,10 +617,6 @@ Atwx\Flow\Controller\CommentSubController:
   The form gets a multiple choice (only offered records are saved), entries
   show the titles, a select field filters the stream (`?ref=<Class>-<ID>`).
   Without the method there are no references.
-- **Follow-up:** the row action "Wiedervorlage" asks for the date and the
-  member responsible and makes the entry an open follow-up. There are no
-  replies or threads.
-- Important comments carry the label "wichtig" and stay highlighted.
 
 ### Pages of the work list
 

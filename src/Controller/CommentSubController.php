@@ -4,8 +4,7 @@ namespace Atwx\Flow\Controller;
 
 use Atwx\Flow\Model\Comment;
 use Atwx\Flow\Model\CommentReference;
-use Atwx\Flow\Model\FlowRole;
-use Atwx\Flow\Model\Workflow;
+use Atwx\Flow\Model\Task;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskSubController;
 use Atwx\SilverstripeFrontdeskKit\Catalog\Catalogs;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskController;
@@ -14,28 +13,21 @@ use Atwx\SilverstripeFrontdeskKit\Table\RowAction;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Forms\CheckboxSetField;
-use SilverStripe\Forms\DateField;
-use SilverStripe\Forms\DropdownField;
 use SilverStripe\Forms\FieldList;
-use SilverStripe\Forms\Form;
-use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\HiddenField;
-use SilverStripe\Forms\LiteralField;
-use SilverStripe\Forms\Validation\RequiredFieldsValidator;
 use SilverStripe\Forms\TextareaField;
-use SilverStripe\Forms\TextField;
 use SilverStripe\ORM\DataList;
 use SilverStripe\Model\ArrayData;
 use SilverStripe\Model\List\ArrayList;
 use SilverStripe\ORM\DataObject;
-use SilverStripe\Security\Member;
-use SilverStripe\Security\Permission;
 use SilverStripe\Security\SecurityToken;
 
 /**
- * Comments of a record: list (upcoming dates first, then important ones, then
- * the rest), add, edit, mark as done, delete. Part of every FlowCaseController;
- * other controllers get it with CommentsControllerExtension.
+ * Comments of a record: list (pinned ones first, then the newest), add,
+ * edit, pin, archive, delete. In the stream display the record's to-dos,
+ * follow-ups and appointments (Task) are shown above the comments; their
+ * forms are in TaskSubController. Part of every FlowCaseController; other
+ * controllers get it with CommentsControllerExtension.
  */
 class CommentSubController extends FrontdeskSubController
 {
@@ -47,16 +39,15 @@ class CommentSubController extends FrontdeskSubController
 
     /**
      * 'table': the comments as a sub-list table; 'stream': as a stream
-     * (meta line, kind and responsible member, text; appointments and
-     * important ones first and highlighted).
+     * (meta line, type, text; pinned ones first and highlighted).
      */
     private static string $display = 'table';
 
     /**
-     * Stream only: area "Open (n)" above the stream with the open to-dos,
-     * follow-ups and appointments, each with a checkbox to mark it as done.
+     * Stream only: the record's to-dos, follow-ups and appointments above
+     * the stream, each kind for itself, to tick off, edit and add.
      */
-    private static bool $stream_open = true;
+    private static bool $stream_tasks = true;
 
     /**
      * Stream only: icon and label of the comment type on each entry, filter
@@ -72,21 +63,23 @@ class CommentSubController extends FrontdeskSubController
     private static bool $stream_references = true;
 
     /**
-     * Stream only: switch "Show done" (done entries are hidden by default).
+     * Stream only: comments are archived (button at each entry, "Archive
+     * selected"); archived ones are hidden until "Show N archived".
      */
-    private static bool $stream_done_toggle = true;
+    private static bool $stream_archive = true;
 
     /**
-     * Stream only: row action "Follow-up" that turns an entry into a
-     * follow-up (date and member responsible).
+     * Stream only: buttons to pin a comment (mark it important) and to add
+     * a task (to-do, follow-up, appointment) to it.
      */
-    private static bool $stream_followup_action = true;
+    private static bool $stream_pin = true;
 
     private static array $allowed_actions = [
         'deleteselected' => '->canEdit',
-        'toggledone' => '->canEdit',
-        'followup' => '->canEdit',
-        'FollowUpForm' => '->canEdit',
+        'archiveselected' => '->canEdit',
+        'togglearchive' => '->canEdit',
+        'togglepin' => '->canEdit',
+        'toggletask' => '->canEdit',
     ];
 
     /**
@@ -116,14 +109,13 @@ class CommentSubController extends FrontdeskSubController
     protected function getBaseQuery(): DataList
     {
         $record = $this->commentRecord();
-        $list = $record ? Comment::forRecord($record) : Comment::get()->filter('ID', 0);
-        return $this->isStream() ? Comment::streamOrder($list) : Comment::inListOrder($list);
+        return Comment::streamOrder($record ? Comment::forRecord($record) : Comment::get()->filter('ID', 0));
     }
 
     /**
-     * The stream lists what is not under "Open" (and no done entries unless
-     * shown), filtered by type and reference. Finding a record for editing
-     * uses the base query without these filters.
+     * The stream lists the comments filtered by type and reference, archived
+     * ones only when shown. Finding a record for editing uses the base query
+     * without these filters.
      *
      * @return DataList<Comment>
      */
@@ -134,11 +126,8 @@ class CommentSubController extends FrontdeskSubController
             return $list;
         }
         $list = $this->applyStreamFilters($list);
-        if ($this->streamFeature('stream_open')) {
-            $list = $list->exclude(['Kind' => Comment::OPEN_KINDS, 'IsDone' => 0]);
-        }
-        if ($this->streamFeature('stream_done_toggle') && !$this->showsDone()) {
-            $list = $list->filter('IsDone', 0);
+        if ($this->streamFeature('stream_archive') && !$this->showsArchived()) {
+            $list = $list->filter('IsArchived', 0);
         }
         return $list;
     }
@@ -173,20 +162,31 @@ class CommentSubController extends FrontdeskSubController
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function ShowOpen(): bool
+    public function ShowTasks(): bool
     {
-        return $this->streamFeature('stream_open');
+        return $this->streamFeature('stream_tasks');
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function ShowDoneToggle(): bool
+    public function ShowArchive(): bool
     {
-        return $this->streamFeature('stream_done_toggle');
+        return $this->streamFeature('stream_archive');
     }
 
-    public function showsDone(): bool
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function ShowPin(): bool
     {
-        return (bool) $this->getRequest()->getVar('done');
+        return $this->streamFeature('stream_pin');
+    }
+
+    public function showsArchived(): bool
+    {
+        return (bool) $this->getRequest()->getVar('archived');
+    }
+
+    public function showsDoneTasks(): bool
+    {
+        return (bool) $this->getRequest()->getVar('tasksdone');
     }
 
     /**
@@ -212,20 +212,113 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
-     * Open to-dos, follow-ups and appointments of the record (stream filters
-     * applied), earliest date first.
+     * Tasks of the record (done ones only when shown), earliest date first.
      *
-     * @return DataList<Comment>
+     * @return DataList<Task>
      */
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function OpenItems(): DataList
+    protected function recordTasks(): DataList
     {
         $record = $this->commentRecord();
-        $list = $record ? Comment::forRecord($record) : Comment::get()->filter('ID', 0);
-        return $this->applyStreamFilters($list)
-            ->filter(['Kind' => Comment::OPEN_KINDS, 'IsDone' => 0])
-            ->orderBy('CASE WHEN "Flow_Comment"."DueDate" IS NULL THEN 1 ELSE 0 END, "Flow_Comment"."DueDate" ASC,'
-                . ' "Flow_Comment"."DueTime" ASC, "Flow_Comment"."ID" ASC');
+        $list = $record ? Task::forRecord($record) : Task::get()->filter('ID', 0);
+        return Task::dueOrder($this->showsDoneTasks() ? $list : $list->filter('IsDone', 0), true);
+    }
+
+    /**
+     * The task area: one group per kind (to-dos, follow-ups, appointments)
+     * with its tasks and a link to add one; groups without tasks are left
+     * out.
+     *
+     * @return ArrayList<ArrayData>
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function TaskGroups(): ArrayList
+    {
+        $groups = ArrayList::create();
+        if (!$this->ShowTasks()) {
+            return $groups;
+        }
+        $tasks = $this->recordTasks();
+        foreach (Task::kindTitles() as $kind => $title) {
+            $items = $tasks->filter('Kind', $kind);
+            if (!$items->exists()) {
+                continue;
+            }
+            $groups->push(ArrayData::create([
+                'Kind' => $kind,
+                'Title' => $title,
+                'Count' => $items->filter('IsDone', 0)->count(),
+                'Items' => $items,
+            ]));
+        }
+        return $groups;
+    }
+
+    /**
+     * Buttons "+ To-do", "+ Follow-up", "+ Appointment".
+     *
+     * @return ArrayList<ArrayData>
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function TaskAddLinks(): ArrayList
+    {
+        $links = ArrayList::create();
+        if (!$this->ShowTasks() || !$this->canEdit()) {
+            return $links;
+        }
+        $icons = [Task::TODO => 'square-check', Task::FOLLOW_UP => 'alarm-clock', Task::APPOINTMENT => 'calendar'];
+        foreach (Task::kindOptions() as $kind => $title) {
+            $links->push(ArrayData::create([
+                'Kind' => $kind,
+                'Title' => $title,
+                'Icon' => $icons[$kind],
+                'Link' => $this->taskLink('add') . '?kind=' . $kind,
+            ]));
+        }
+        return $links;
+    }
+
+    /**
+     * Number of done tasks of the record, for "Show N done".
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function DoneTaskCount(): int
+    {
+        $record = $this->commentRecord();
+        return $record ? Task::forRecord($record)->filter('IsDone', 1)->count() : 0;
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function DoneTasksToggleLink(): string
+    {
+        return $this->streamLink(['tasksdone' => $this->showsDoneTasks() ? null : '1']);
+    }
+
+    /**
+     * Link of the record's TaskSubController (<segment>/tasks/<ID>/<action>).
+     */
+    public function taskLink(?string $action = null): string
+    {
+        return TaskSubController::create()
+            ->setParentContext($this->parentController, $this->getParentID())
+            ->Link($action);
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function TaskEditLink(int $id): string
+    {
+        return $this->taskLink('edit/' . $id);
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function TaskAddLinkFor(int $commentID): string
+    {
+        return $this->taskLink('add') . '?kind=' . Task::FOLLOW_UP . '&comment=' . $commentID;
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function ToggleTaskLink(int $id): string
+    {
+        return $this->streamLink([], 'toggletask/' . $id);
     }
 
     /**
@@ -239,7 +332,8 @@ class CommentSubController extends FrontdeskSubController
         $keep = array_keys(array_filter([
             'type' => $this->streamFeature('stream_types'),
             'ref' => $this->streamFeature('stream_references'),
-            'done' => $this->streamFeature('stream_done_toggle'),
+            'archived' => $this->streamFeature('stream_archive'),
+            'tasksdone' => $this->streamFeature('stream_tasks'),
         ]));
         $vars = array_intersect_key($this->getRequest()->getVars(), array_flip($keep));
         foreach ($change as $key => $value) {
@@ -326,20 +420,19 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
-     * Number of done entries hidden (stream filters applied), for "N done
-     * entries: show".
+     * Number of archived comments (stream filters applied), for "Show N archived".
      */
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function DoneCount(): int
+    public function ArchivedCount(): int
     {
         $record = $this->commentRecord();
-        return $record ? $this->applyStreamFilters(Comment::forRecord($record))->filter('IsDone', 1)->count() : 0;
+        return $record ? $this->applyStreamFilters(Comment::forRecord($record))->filter('IsArchived', 1)->count() : 0;
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function DoneToggleLink(): string
+    public function ArchivedToggleLink(): string
     {
-        return $this->streamLink(['done' => $this->showsDone() ? null : '1']);
+        return $this->streamLink(['archived' => $this->showsArchived() ? null : '1']);
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
@@ -349,9 +442,15 @@ class CommentSubController extends FrontdeskSubController
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
-    public function ToggleDoneLink(int $id): string
+    public function ToggleArchiveLink(int $id): string
     {
-        return $this->streamLink([], 'toggledone/' . $id);
+        return $this->streamLink([], 'togglearchive/' . $id);
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function TogglePinLink(int $id): string
+    {
+        return $this->streamLink([], 'togglepin/' . $id);
     }
 
     /**
@@ -366,10 +465,27 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
-     * Marks an entry as done or open again (POST with security token) and
+     * Archives a comment or takes it back (POST with security token) and
      * returns the stream (HTMX) or goes back to the record.
      */
-    public function toggledone(HTTPRequest $request): HTTPResponse
+    public function togglearchive(HTTPRequest $request): HTTPResponse
+    {
+        return $this->changeComment($request, function (Comment $comment) {
+            $comment->IsArchived = !$comment->IsArchived;
+        });
+    }
+
+    /**
+     * Pins a comment (marks it important) or unpins it.
+     */
+    public function togglepin(HTTPRequest $request): HTTPResponse
+    {
+        return $this->changeComment($request, function (Comment $comment) {
+            $comment->Important = !$comment->Important;
+        });
+    }
+
+    private function changeComment(HTTPRequest $request, callable $change): HTTPResponse
     {
         if (!$request->isPOST() || !SecurityToken::inst()->checkRequest($request)) {
             return $this->httpError(400);
@@ -379,88 +495,33 @@ class CommentSubController extends FrontdeskSubController
         if (!$comment) {
             return $this->httpError(404);
         }
-        $comment->IsDone = !$comment->IsDone;
+        $change($comment);
         $comment->write();
-        if ($this->isHtmxRequest()) {
-            return $this->renderStream();
-        }
-        return $this->redirect($this->afterSaveLink());
+        return $this->isHtmxRequest() ? $this->renderStream() : $this->redirect($this->afterSaveLink());
     }
 
     /**
-     * Dialog "Follow-up" for an entry: date and member responsible.
-     *
-     * @return mixed
+     * Ticks a task of the record off or opens it again.
      */
-    public function followup(HTTPRequest $request)
+    public function toggletask(HTTPRequest $request): HTTPResponse
     {
-        /** @var Comment|null $comment */
-        $comment = $this->findRecord((int) $request->param('ID'), 'canEdit');
-        if (!$comment) {
+        if (!$request->isPOST() || !SecurityToken::inst()->checkRequest($request)) {
+            return $this->httpError(400);
+        }
+        $record = $this->commentRecord();
+        $task = $record ? Task::forRecord($record)->byID((int) $request->param('ID')) : null;
+        if (!$task instanceof Task || !$task->canEdit()) {
             return $this->httpError(404);
         }
-        $form = $this->FollowUpForm();
-        $form->loadDataFrom([
-            'ID' => $comment->ID,
-            'DueDate' => $comment->DueDate,
-            'MemberID' => $comment->MemberID ?: (int) \SilverStripe\Security\Security::getCurrentUser()?->ID,
-        ]);
-        $title = _t(self::class . '.FOLLOW_UP_TITLE', 'Follow-up');
-        if ($this->isHtmxRequest()) {
-            return $this->renderPartial(
-                'Atwx\\SilverstripeFrontdeskKit\\Includes\\EditFormModal',
-                ['Form' => $form, 'Title' => $title, 'Item' => $comment]
-            );
-        }
-        return ['Title' => $title, 'Form' => $form, 'Actions' => false];
-    }
-
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- form name
-    public function FollowUpForm(): Form
-    {
-        $labels = Comment::singleton()->fieldLabels();
-        $fields = FieldList::create(
-            HiddenField::create('ID'),
-            DateField::create('DueDate', _t(self::class . '.FOLLOW_UP_DATE', 'Follow up on')),
-            DropdownField::create('MemberID', $labels['MemberID'], $this->memberOptions())->setEmptyString('–')
-        );
-        $form = Form::create($this, 'FollowUpForm', $fields, FieldList::create(
-            FormAction::create('doFollowUp', _t(FrontdeskController::class . '.ACTION_SAVE', 'Save')),
-            LiteralField::create('Cancel', '<a href="javascript:void(0);" onclick="var d=this.closest(\'dialog\'); '
-                . 'if(d){d.close();return false;} history.back();" class="btn">'
-                . _t(FrontdeskController::class . '.ACTION_CANCEL', 'Cancel') . '</a>')
-        ), RequiredFieldsValidator::create(['DueDate']));
-        $form->setFormAction($this->Link('FollowUpForm'));
-        return $form;
+        $task->IsDone = !$task->IsDone;
+        $task->write();
+        return $this->isHtmxRequest() ? $this->renderStream() : $this->redirect($this->afterSaveLink());
     }
 
     /**
-     * Turns the entry into an open follow-up with the date and member.
-     *
-     * @param array<string, mixed> $data
-     */
-    public function doFollowUp(array $data, Form $form): HTTPResponse
-    {
-        /** @var Comment|null $comment */
-        $comment = $this->findRecord((int) ($data['ID'] ?? 0), 'canEdit');
-        if (!$comment) {
-            return $this->httpError(404);
-        }
-        $options = $this->memberOptions();
-        $memberID = (int) ($data['MemberID'] ?? 0);
-        $comment->Kind = Comment::FOLLOW_UP;
-        $comment->IsDone = false;
-        $comment->DueDate = (string) $data['DueDate'];
-        $comment->MemberID = isset($options[$memberID]) ? $memberID : 0;
-        $comment->write();
-        $this->flash(_t(self::class . '.FOLLOW_UP_SAVED', 'Follow-up set.'));
-        return $this->redirect($this->afterSaveLink());
-    }
-
-    /**
-     * In the stream all in the menu "⋯": edit, follow-up (date and member
-     * responsible, also for follow-ups) and delete (with a question); no
-     * "View", the entry is shown in full. The table keeps the actions of the list.
+     * In the stream the menu "⋯" has edit, "Add task" and delete (with a
+     * question); pin and archive are buttons of their own. No "View": the
+     * entry is shown in full. The table keeps the actions of the list.
      *
      * @return array<int, RowAction>
      */
@@ -478,10 +539,10 @@ class CommentSubController extends FrontdeskSubController
                 $this->Link('edit/' . $record->ID)
             )->withIcon('pencil'),
         ];
-        if ($this->streamFeature('stream_followup_action')) {
+        if ($this->ShowTasks()) {
             $actions[] = RowAction::htmx(
-                _t(self::class . '.ACTION_FOLLOW_UP', 'Follow-up'),
-                $this->Link('followup/' . $record->ID)
+                _t(self::class . '.ACTION_ADD_TASK', 'Add task'),
+                $this->TaskAddLinkFor((int) $record->ID)
             )->withIcon('alarm-clock');
         }
         if ($record->canDelete()) {
@@ -539,6 +600,32 @@ class CommentSubController extends FrontdeskSubController
         return $this->redirect($this->afterSaveLink());
     }
 
+    /**
+     * Archives the selected comments (ids[], POST with security token).
+     */
+    public function archiveselected(HTTPRequest $request): HTTPResponse
+    {
+        if (!$request->isPOST() || !SecurityToken::inst()->checkRequest($request)) {
+            return $this->httpError(400);
+        }
+        $count = 0;
+        foreach ((array) $request->postVar('ids') as $id) {
+            /** @var Comment|null $comment */
+            $comment = $this->findRecord((int) $id, 'canEdit');
+            if ($comment && !$comment->IsArchived) {
+                $comment->IsArchived = true;
+                $comment->write();
+                $count++;
+            }
+        }
+        $message = _t(self::class . '.ARCHIVED_COUNT', '{count} comments archived.', ['count' => $count]);
+        if ($this->isHtmxRequest()) {
+            return $this->renderStream($message);
+        }
+        $this->flash($message);
+        return $this->redirect($this->afterSaveLink());
+    }
+
     protected function renderStream(string $message = ''): HTTPResponse
     {
         return $this->renderPartial('Atwx\\Flow\\Includes\\CommentStream', [
@@ -549,7 +636,7 @@ class CommentSubController extends FrontdeskSubController
 
     protected function defineColumns(): ColumnCollection
     {
-        return FollowUpColumns::forRecord();
+        return FollowUpColumns::forComments();
     }
 
     /**
@@ -570,26 +657,21 @@ class CommentSubController extends FrontdeskSubController
             $fields->push(HiddenField::create('BackURL', '', $back));
         }
         $fields->removeByName([
-            'RecordID', 'RecordClass', 'Record', 'RuleID', 'CreatedByID', 'LastEditedByID', 'DoneByID', 'DoneAt',
+            'RecordID', 'RecordClass', 'Record', 'CreatedByID', 'LastEditedByID', 'ArchivedByID', 'ArchivedAt',
         ]);
         $labels = Comment::singleton()->fieldLabels();
-        $fields->replaceField('Kind', DropdownField::create('Kind', $labels['Kind'], Comment::kindOptions()));
         $fields->replaceField('Text', TextareaField::create('Text', $labels['Text'])
             ->setRows(5)
             ->setAttribute('maxlength', (string) Comment::config()->get('max_length')));
-        $fields->replaceField('MemberID', DropdownField::create(
-            'MemberID',
-            $labels['MemberID'],
-            $this->memberOptions()
-        )->setEmptyString('–'));
-        // TimeField shows midnight when empty (and would save it): a plain time input stays empty.
-        $fields->replaceField('DueTime', TextField::create('DueTime', $labels['DueTime'])->setInputType('time'));
+        $current = $this->currentRecordID() ? Comment::get()->byID($this->currentRecordID()) : null;
+        if (!$current) {
+            $fields->removeByName('IsArchived');
+        }
         if ($this->isStream() && !static::config()->get('stream_types')) {
             $fields->removeByName('TypeID');
         }
         $references = $this->referenceOptions();
         if ($references) {
-            $current = $this->currentRecordID() ? Comment::get()->byID($this->currentRecordID()) : null;
             $fields->push(CheckboxSetField::create(
                 'FlowReferences',
                 $this->ReferencesTitle(),
@@ -597,8 +679,8 @@ class CommentSubController extends FrontdeskSubController
             )->setValue($current ? $current->referenceKeys() : []));
             $fields->push(HiddenField::create('FlowReferencesShown', '', '1'));
         }
-        // Order: kind and type, text, references, date and time, responsible, marks.
-        $order = ['TypeID', 'Text', 'FlowReferences', 'DueDate', 'DueTime', 'MemberID', 'Important', 'IsDone'];
+        // Order: type, text, references, marks.
+        $order = ['TypeID', 'Text', 'FlowReferences', 'Important', 'IsArchived'];
         foreach ($order as $name) {
             $field = $fields->dataFieldByName($name);
             if ($field) {
@@ -639,33 +721,5 @@ class CommentSubController extends FrontdeskSubController
         $keys = array_map('strval', (array) ($data['FlowReferences'] ?? []));
         $chosen = array_intersect_key($options, array_flip($keys));
         $item->setReferences($chosen);
-    }
-
-    /**
-     * Members who may edit in the parent controller: the internal roles of the
-     * workflow for case files, otherwise the members with the parent's edit
-     * permission.
-     *
-     * @return array<int, string>
-     */
-    protected function memberOptions(): array
-    {
-        $parent = $this->parentController;
-        $workflow = Workflow::forClass((string) $parent?->getManagedModel());
-        if ($workflow) {
-            $groupIDs = FlowRole::get()
-                ->filter(['WorkflowID' => $workflow->ID, 'IsExternal' => false])
-                ->column('GroupID');
-            $members = $groupIDs ? Member::get()->filter('Groups.ID', $groupIDs) : null;
-        } else {
-            $code = $parent ? $parent->getPermissionCode('EDIT') : '';
-            $members = $code !== '' ? Permission::get_members_by_permission($code) : null;
-        }
-        $options = [];
-        foreach ($members ?? [] as $member) {
-            $options[(int) $member->ID] = (string) $member->getName();
-        }
-        asort($options);
-        return $options;
     }
 }

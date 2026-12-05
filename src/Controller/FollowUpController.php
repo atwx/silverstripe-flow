@@ -2,7 +2,7 @@
 
 namespace Atwx\Flow\Controller;
 
-use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskController;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskSubController;
 use Atwx\SilverstripeFrontdeskKit\Filter\FilterCollection;
@@ -59,7 +59,7 @@ class FollowUpController extends FrontdeskController
         'take' => '->canView',
         'remove' => '->canView',
     ];
-    private static string $managed_model = Comment::class;
+    private static string $managed_model = Task::class;
 
     private static string $url_segment = 'followups';
 
@@ -108,7 +108,7 @@ class FollowUpController extends FrontdeskController
         if (!$me) {
             return 0;
         }
-        return self::singleton()->getBaseList()->filter(['MemberID' => $me, 'Kind' => Comment::TODO])->count();
+        return self::singleton()->getBaseList()->filter(['MemberID' => $me, 'Kind' => Task::TODO])->count();
     }
 
     /**
@@ -119,7 +119,7 @@ class FollowUpController extends FrontdeskController
         if (!Security::getCurrentUser()) {
             return 0;
         }
-        return self::singleton()->openComments()->filter(['MemberID' => 0, 'Kind' => Comment::TODO])->count();
+        return self::singleton()->openTasks()->filter(['MemberID' => 0, 'Kind' => Task::TODO])->count();
     }
 
     /**
@@ -132,8 +132,8 @@ class FollowUpController extends FrontdeskController
         if (!$me) {
             return 0;
         }
-        $list = self::singleton()->openComments()->filter([
-            'Kind' => Comment::APPOINTMENT,
+        $list = self::singleton()->openTasks()->filter([
+            'Kind' => Task::APPOINTMENT,
             'MemberID' => $me,
             'DueDate:GreaterThanOrEqual' => date('Y-m-d'),
         ]);
@@ -188,23 +188,23 @@ class FollowUpController extends FrontdeskController
     /**
      * Open follow-ups and to-dos of records whose list the member may view.
      *
-     * @return DataList<Comment>
+     * @return DataList<Task>
      */
     protected function getBaseList(): DataList
     {
         // The view "appointments" lists appointments, all others follow-ups and to-dos
-        $kinds = $this->getRequest()->getVar('view') === 'appointments' ? [Comment::APPOINTMENT] : Comment::TASK_KINDS;
-        return $this->openComments()
+        $kinds = $this->getRequest()->getVar('view') === 'appointments' ? [Task::APPOINTMENT] : Task::DUE_KINDS;
+        return $this->openTasks()
             ->filter('Kind', $kinds)
             ->sort(['DueDate' => 'ASC', 'DueTime' => 'ASC', 'Created' => 'ASC', 'ID' => 'ASC']);
     }
 
     /**
-     * Comments not done, of any kind, of records whose list the member may view.
+     * Tasks not done, of any kind, of records whose list the member may view.
      *
-     * @return DataList<Comment>
+     * @return DataList<Task>
      */
-    protected function openComments(): DataList
+    protected function openTasks(): DataList
     {
         $classes = [];
         foreach (self::recordControllers() as $class => $controller) {
@@ -213,7 +213,7 @@ class FollowUpController extends FrontdeskController
             }
         }
         // @phpstan-ignore return.type
-        return Comment::get()->filter(['IsDone' => false, 'RecordClass' => $classes ?: ['-']]);
+        return Task::get()->filter(['IsDone' => false, 'RecordClass' => $classes ?: ['-']]);
     }
 
     /**
@@ -275,7 +275,7 @@ class FollowUpController extends FrontdeskController
 
     protected function defineColumns(): ColumnCollection
     {
-        $labels = Comment::singleton()->fieldLabels();
+        $labels = Task::singleton()->fieldLabels();
         return ColumnCollection::create()
             ->make('DueDate', $labels['DueDate'])->format(FollowUpColumns::dueFormatter())->type('html')->end()
             ->make('RecordTitle', $labels['RecordTitle'])
@@ -290,12 +290,12 @@ class FollowUpController extends FrontdeskController
                 ->end();
     }
 
-    private function recordAnchor(DataObject $comment): string
+    private function recordAnchor(DataObject $task): string
     {
-        if (!$comment instanceof Comment) {
+        if (!$task instanceof Task) {
             return '';
         }
-        $record = $comment->Record();
+        $record = $task->Record();
         if (!$record->exists()) {
             return '';
         }
@@ -311,8 +311,8 @@ class FollowUpController extends FrontdeskController
 
     protected function defineFilters(): FilterCollection
     {
-        $labels = Comment::singleton()->fieldLabels();
-        $kinds = array_intersect_key(Comment::kindOptions(), array_flip(Comment::TASK_KINDS));
+        $labels = Task::singleton()->fieldLabels();
+        $kinds = array_intersect_key(Task::kindOptions(), array_flip(Task::DUE_KINDS));
         return FilterCollection::create()
             ->add(
                 SelectFilter::create('Kind', $labels['Kind'])
@@ -355,11 +355,11 @@ class FollowUpController extends FrontdeskController
                     'DueDate:LessThanOrEqual' => date('Y-m-d'),
                 ])),
             ListView::create('mine', _t(self::class . '.VIEW_MINE', 'My follow-ups'))
-                ->query(fn (DataList $list) => $list->filter(['MemberID' => $me, 'Kind' => Comment::FOLLOW_UP])),
+                ->query(fn (DataList $list) => $list->filter(['MemberID' => $me, 'Kind' => Task::FOLLOW_UP])),
             ListView::create('todos', _t(self::class . '.VIEW_TODOS', 'My to-dos'))
-                ->query(fn (DataList $list) => $list->filter(['MemberID' => $me, 'Kind' => Comment::TODO])),
+                ->query(fn (DataList $list) => $list->filter(['MemberID' => $me, 'Kind' => Task::TODO])),
             ListView::create('basket', _t(self::class . '.VIEW_BASKET', 'To-do basket'))
-                ->query(fn (DataList $list) => $list->filter(['MemberID' => 0, 'Kind' => Comment::TODO])),
+                ->query(fn (DataList $list) => $list->filter(['MemberID' => 0, 'Kind' => Task::TODO])),
             ListView::create('appointments', _t(self::class . '.VIEW_APPOINTMENTS', 'My appointments'))
                 ->query(fn (DataList $list) => $list->filter([
                     'MemberID' => $me,
@@ -378,10 +378,10 @@ class FollowUpController extends FrontdeskController
         return [
             BulkAction::create('done', _t(self::class . '.DONE', 'Mark as done'), function (DataList $records) {
                 $count = 0;
-                foreach ($records as $comment) {
-                    if ($comment->canEdit()) {
-                        $comment->IsDone = true;
-                        $comment->write();
+                foreach ($records as $task) {
+                    if ($task->canEdit()) {
+                        $task->IsDone = true;
+                        $task->write();
                         $count++;
                     }
                 }
@@ -390,10 +390,10 @@ class FollowUpController extends FrontdeskController
             BulkAction::create('take', _t(self::class . '.TAKE', 'Take over'), function (DataList $records) {
                 $me = (int) Security::getCurrentUser()?->ID;
                 $count = 0;
-                foreach ($records as $comment) {
-                    if ($me && $comment->canEdit()) {
-                        $comment->MemberID = $me;
-                        $comment->write();
+                foreach ($records as $task) {
+                    if ($me && $task->canEdit()) {
+                        $task->MemberID = $me;
+                        $task->write();
                         $count++;
                     }
                 }
@@ -401,9 +401,9 @@ class FollowUpController extends FrontdeskController
             }),
             BulkAction::create('delete', _t(self::class . '.DELETE', 'Delete'), function (DataList $records) {
                 $count = 0;
-                foreach ($records as $comment) {
-                    if ($comment->canDelete()) {
-                        $comment->delete();
+                foreach ($records as $task) {
+                    if ($task->canDelete()) {
+                        $task->delete();
                         $count++;
                     }
                 }

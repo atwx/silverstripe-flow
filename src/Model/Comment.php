@@ -2,7 +2,6 @@
 
 namespace Atwx\Flow\Model;
 
-use Atwx\Flow\Controller\FollowUpController;
 use Atwx\SilverstripeFrontdeskKit\Catalog\CatalogEntry;
 use Atwx\SilverstripeFrontdeskKit\Catalog\Catalogs;
 use SilverStripe\Core\Validation\ValidationResult;
@@ -14,56 +13,36 @@ use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 
 /**
- * A comment on any record (case file, person, school, ...): memo, follow-up
- * ("Wiedervorlage"), to-do or appointment, with a maintainable type (catalog
- * flow_comment_type), text, optional date and time, the member responsible and
- * the mark "important". Follow-ups and to-dos are marked as done instead of
- * deleted. The kind, not the type name, decides in which lists an entry
- * appears.
+ * A comment on any record (case file, person, school, ...): a note with a
+ * maintainable type (catalog flow_comment_type), text, references to further
+ * records and the mark "important" (pinned). Comments are archived instead of
+ * done; to-dos, follow-ups and appointments are tasks (Task), optionally
+ * attached to a comment (Tasks()).
  *
  * The author (CreatedBy) stays when someone else edits the comment
- * (LastEditedBy). Follow-up rules create follow-ups (Rule).
+ * (LastEditedBy).
  *
- * @property string $Kind memo, followup, todo or appointment
  * @property ?string $Text
- * @property ?string $DueDate
- * @property ?string $DueTime
  * @property bool $Important
- * @property bool $IsDone
- * @property ?string $DoneAt
+ * @property bool $IsArchived
+ * @property ?string $ArchivedAt
  * @property int $RecordID
  * @property string $RecordClass
  * @property int $TypeID
- * @property int $MemberID
- * @property int $RuleID
  * @property int $CreatedByID
  * @property int $LastEditedByID
- * @property int $DoneByID
+ * @property int $ArchivedByID
  * @method DataObject Record()
  * @method CatalogEntry Type()
- * @method Member Member()
- * @method FollowUpRule Rule()
  * @method Member CreatedBy()
  * @method Member LastEditedBy()
- * @method Member DoneBy()
+ * @method Member ArchivedBy()
  * @method \SilverStripe\ORM\HasManyList<CommentReference> References()
+ * @method \SilverStripe\ORM\HasManyList<Task> Tasks()
  */
 class Comment extends DataObject
 {
-    public const string MEMO = 'memo';
-    public const string FOLLOW_UP = 'followup';
-    public const string TODO = 'todo';
-    public const string APPOINTMENT = 'appointment';
-
-    /**
-     * Kinds that are marked as done and appear in the lists of open entries.
-     */
-    public const array TASK_KINDS = [self::FOLLOW_UP, self::TODO];
-
-    /**
-     * Kinds listed under "Open" in the comment stream until they are done.
-     */
-    public const array OPEN_KINDS = [self::TODO, self::FOLLOW_UP, self::APPOINTMENT];
+    use RecordEntryTrait;
 
     public const string TYPE_CATALOG = 'flow_comment_type';
 
@@ -75,27 +54,23 @@ class Comment extends DataObject
     private static string $table_name = 'Flow_Comment';
 
     private static array $db = [
-        'Kind' => "Enum('memo,followup,todo,appointment', 'memo')",
         'Text' => 'Text',
-        'DueDate' => 'Date',
-        'DueTime' => 'Time',
         'Important' => 'Boolean',
-        'IsDone' => 'Boolean',
-        'DoneAt' => 'Datetime',
+        'IsArchived' => 'Boolean',
+        'ArchivedAt' => 'Datetime',
     ];
 
     private static array $has_one = [
         'Record' => DataObject::class,
         'Type' => CatalogEntry::class,
-        'Member' => Member::class,
-        'Rule' => FollowUpRule::class,
         'CreatedBy' => Member::class,
         'LastEditedBy' => Member::class,
-        'DoneBy' => Member::class,
+        'ArchivedBy' => Member::class,
     ];
 
     private static array $has_many = [
         'References' => CommentReference::class,
+        'Tasks' => Task::class . '.Comment',
     ];
 
     private static array $cascade_deletes = [
@@ -106,40 +81,13 @@ class Comment extends DataObject
         'Type' => self::TYPE_CATALOG,
     ];
 
-    private static array $indexes = [
-        'Open' => ['type' => 'index', 'columns' => ['IsDone', 'Kind', 'DueDate']],
-    ];
-
     private static array $summary_fields = [
-        'DueDate.Nice',
+        'Created.Nice',
         'Text',
-        'Member.Name',
+        'CreatedBy.Name',
     ];
 
-    private static string $default_sort = 'IsDone ASC, DueDate ASC, ID ASC';
-
-    /**
-     * Kinds that get a box "done" in the stream. Add memo (and appointment)
-     * to let plain comments be ticked off too; done entries are then hidden
-     * below the list like done tasks (stream_done_toggle).
-     *
-     * @config
-     * @var string[]
-     */
-    private static array $done_kinds = [self::FOLLOW_UP, self::TODO];
-
-    /**
-     * @return array<string, string>
-     */
-    public static function kindOptions(): array
-    {
-        return [
-            self::MEMO => _t(self::class . '.KIND_MEMO', 'Memo'),
-            self::FOLLOW_UP => _t(self::class . '.KIND_FOLLOW_UP', 'Follow-up'),
-            self::TODO => _t(self::class . '.KIND_TODO', 'To-do'),
-            self::APPOINTMENT => _t(self::class . '.KIND_APPOINTMENT', 'Appointment'),
-        ];
-    }
+    private static string $default_sort = 'Created DESC, ID DESC';
 
     /**
      * The record that holds the comments of a record: itself, or what its
@@ -186,27 +134,8 @@ class Comment extends DataObject
     }
 
     /**
-     * Order of the comment list of a record: entries with a date from today on
-     * (by date), then important ones, then the rest (latest change first).
-     *
-     * @param DataList<Comment> $list
-     * @return DataList<Comment>
-     */
-    public static function inListOrder(DataList $list, ?string $today = null): DataList
-    {
-        $today = (string) DB::get_conn()->quoteString($today ?? date('Y-m-d'));
-        $upcoming = "\"Flow_Comment\".\"DueDate\" >= {$today} AND \"Flow_Comment\".\"IsDone\" = 0";
-        return $list->orderBy(
-            "CASE WHEN {$upcoming} THEN 0 WHEN \"Flow_Comment\".\"Important\" = 1 THEN 1 ELSE 2 END ASC, "
-            . "CASE WHEN {$upcoming} THEN \"Flow_Comment\".\"DueDate\" END ASC, "
-            . "CASE WHEN {$upcoming} THEN \"Flow_Comment\".\"DueTime\" END ASC, "
-            . '"Flow_Comment"."LastEdited" DESC, "Flow_Comment"."ID" DESC'
-        );
-    }
-
-    /**
-     * Order of the comment stream: open appointments (by date), then the
-     * important comments, then the rest; within those newest first.
+     * Order of the comment list of a record: pinned (important) ones first,
+     * then the rest; within those newest first.
      *
      * @template T of DataList
      * @param T $list
@@ -214,21 +143,28 @@ class Comment extends DataObject
      */
     public static function streamOrder(DataList $list): DataList
     {
-        $appointment = "\"Flow_Comment\".\"Kind\" = 'appointment' AND \"Flow_Comment\".\"IsDone\" = 0";
         return $list->orderBy(
-            "CASE WHEN {$appointment} THEN 0 WHEN \"Flow_Comment\".\"Important\" = 1 THEN 1 ELSE 2 END ASC, "
-            . "CASE WHEN {$appointment} THEN \"Flow_Comment\".\"DueDate\" END ASC, "
-            . "CASE WHEN {$appointment} THEN \"Flow_Comment\".\"DueTime\" END ASC, "
-            . '"Flow_Comment"."Created" DESC, "Flow_Comment"."ID" DESC'
+            '"Flow_Comment"."Important" DESC, "Flow_Comment"."Created" DESC, "Flow_Comment"."ID" DESC'
         );
     }
 
     /**
-     * Highlighted in the stream: open appointments and important comments.
+     * @deprecated The table display orders like the stream.
+     * @template T of DataList
+     * @param T $list
+     * @return T
+     */
+    public static function inListOrder(DataList $list): DataList
+    {
+        return self::streamOrder($list);
+    }
+
+    /**
+     * Highlighted in the stream: pinned (important) comments.
      */
     public function getStreamHighlight(): bool
     {
-        return ($this->Kind === self::APPOINTMENT && !$this->IsDone) || $this->Important;
+        return (bool) $this->Important;
     }
 
     /**
@@ -247,114 +183,13 @@ class Comment extends DataObject
     }
 
     /**
-     * Meta line without the type (shown as its own label): "13.11.2026 // Olga Organisation".
+     * Tasks of the comment, open ones first.
+     *
+     * @return DataList<Task>
      */
-    public function getStreamMetaWithoutType(): string
+    public function getTaskList(): DataList
     {
-        $parts = [date('d.m.Y', (int) strtotime((string) $this->Created))];
-        $author = $this->getAuthor();
-        if ($author) {
-            $parts[] = $author->getName();
-        }
-        return implode(' // ', $parts);
-    }
-
-    /**
-     * The author: who created the entry (else who edited it last, for entries
-     * without an author, e.g. from imports).
-     */
-    public function getAuthor(): ?Member
-    {
-        if ($this->CreatedByID && $this->CreatedBy()->exists()) {
-            return $this->CreatedBy();
-        }
-        return $this->LastEditedByID && $this->LastEditedBy()->exists() ? $this->LastEditedBy() : null;
-    }
-
-    /**
-     * "bearbeitet von Kai Klein" when someone other than the author edited
-     * the entry, else "".
-     */
-    public function getEditedByNote(): string
-    {
-        $author = $this->getAuthor();
-        $editor = $this->LastEditedByID ? $this->LastEditedBy() : null;
-        if (!$editor || !$editor->exists() || ($author && (int) $author->ID === (int) $editor->ID)) {
-            return '';
-        }
-        return _t(self::class . '.EDITED_BY', 'edited by {name}', ['name' => $editor->getName()]);
-    }
-
-    /**
-     * Kind and responsible member in front of the text, except for memos:
-     * "Follow-up (Olga Organisation):".
-     */
-    public function getStreamLead(): string
-    {
-        if (in_array((string) $this->Kind, ['', self::MEMO], true)) {
-            return '';
-        }
-        $member = $this->Member();
-        return $this->getKindLabel() . ($member->exists() ? ' (' . $member->getName() . ')' : '') . ':';
-    }
-
-    /**
-     * Date line: "Termin: 14.11.2026 10:00" or "Fällig: 14.11.2026", "" without a date.
-     */
-    public function getStreamDue(): string
-    {
-        $due = $this->getDueLabel();
-        if ($due === '') {
-            return '';
-        }
-        $label = $this->Kind === self::APPOINTMENT
-            ? _t(self::class . '.STREAM_APPOINTMENT', 'Appointment')
-            : _t(self::class . '.STREAM_DUE', 'Due');
-        $done = $this->IsDone ? ' (' . _t(self::class . '.STREAM_DONE', 'done') . ')' : '';
-        return $label . ': ' . $due . $done;
-    }
-
-    /**
-     * Open to-do, follow-up or appointment (listed under "Open" in the stream).
-     */
-    public function isOpen(): bool
-    {
-        return in_array((string) $this->Kind, self::OPEN_KINDS, true) && !$this->IsDone;
-    }
-
-    /**
-     * Entries of the kinds in config done_kinds (default: follow-ups and
-     * to-dos) can be ticked off in the stream.
-     */
-    public function canBeDone(): bool
-    {
-        return in_array((string) ($this->Kind ?: self::MEMO), (array) static::config()->get('done_kinds'), true);
-    }
-
-    /**
-     * Line of the "Open" area: "To-do · Zeugnis anfordern · fällig 20.11. · AB".
-     */
-    public function getOpenLine(): string
-    {
-        $parts = [$this->getKindLabel(), trim(preg_replace('/\s+/', ' ', (string) $this->Text))];
-        if ($this->DueDate) {
-            $date = date('d.m.', (int) strtotime((string) $this->DueDate));
-            $time = $this->DueTime ? ' ' . substr((string) $this->DueTime, 0, 5) : '';
-            $parts[] = $this->Kind === self::APPOINTMENT
-                ? $date . $time
-                : _t(self::class . '.OPEN_DUE', 'due {date}', ['date' => $date]) . $time;
-        }
-        $member = $this->Member();
-        if ($member->exists()) {
-            $parts[] = self::initials($member);
-        }
-        return implode(' · ', array_filter($parts, fn ($part) => $part !== ''));
-    }
-
-    public static function initials(Member $member): string
-    {
-        $initials = mb_substr((string) $member->FirstName, 0, 1) . mb_substr((string) $member->Surname, 0, 1);
-        return mb_strtoupper($initials !== '' ? $initials : mb_substr((string) $member->Email, 0, 2));
+        return Task::dueOrder($this->Tasks(), true);
     }
 
     /**
@@ -462,69 +297,25 @@ class Comment extends DataObject
      */
     public function getTextHtml(): DBHTMLText
     {
-        return DBHTMLText::create()->setValue(nl2br(htmlspecialchars((string) $this->Text), false));
-    }
-
-    public function isTask(): bool
-    {
-        return in_array((string) $this->Kind, self::TASK_KINDS, true);
-    }
-
-    public function isOverdue(): bool
-    {
-        return $this->isTask() && !$this->IsDone && $this->DueDate && $this->DueDate < date('Y-m-d');
-    }
-
-    public function isUpcoming(): bool
-    {
-        return !$this->IsDone && $this->DueDate && $this->DueDate >= date('Y-m-d');
-    }
-
-    public function getKindLabel(): string
-    {
-        return self::kindOptions()[(string) $this->Kind] ?? (string) $this->Kind;
+        return self::plainTextHtml((string) $this->Text);
     }
 
     /**
-     * Text with the kind and the member responsible in front, except for memos:
-     * "Follow-up (Anna): call the school".
+     * The text on one line, shortened.
+     */
+    public function getShortText(int $length = 80): string
+    {
+        $text = trim((string) preg_replace('/\s+/', ' ', (string) $this->Text));
+        return mb_strlen($text) > $length ? rtrim(mb_substr($text, 0, $length - 1)) . '…' : $text;
+    }
+
+    /**
+     * Text on one line for the timeline: "Memo: call the school".
      */
     public function getSummary(): string
     {
-        $text = (string) $this->Text;
-        if ($this->Kind === self::MEMO) {
-            return $text;
-        }
-        $member = $this->Member();
-        $prefix = $this->getKindLabel() . ($member->exists() ? ' (' . $member->getName() . ')' : '');
-        return $prefix . ': ' . $text;
-    }
-
-    /**
-     * Link to the record of the comment, "" when no list shows it.
-     */
-    public function getRecordLink(): string
-    {
-        $record = $this->Record();
-        return $record->exists() ? (string) FollowUpController::recordLink($record) : '';
-    }
-
-    public function getRecordTitle(): string
-    {
-        $record = $this->Record();
-        return $record->exists() ? (string) $record->getTitle() : '';
-    }
-
-    /**
-     * Date (and time) as dd.mm.yyyy hh:mm.
-     */
-    public function getDueLabel(): string
-    {
-        if (!$this->DueDate) {
-            return '';
-        }
-        $date = date('d.m.Y', (int) strtotime((string) $this->DueDate));
-        return $this->DueTime ? $date . ' ' . substr((string) $this->DueTime, 0, 5) : $date;
+        $type = $this->getTypeLabel();
+        return ($type !== '' ? $type . ': ' : '') . (string) $this->Text;
     }
 
     /**
@@ -534,17 +325,11 @@ class Comment extends DataObject
     public function fieldLabels($includerelations = true): array
     {
         $labels = parent::fieldLabels($includerelations);
-        $labels['Kind'] = _t(self::class . '.db_Kind', 'Kind');
         $labels['Type'] = $labels['TypeID'] = _t(self::class . '.has_one_Type', 'Type');
         $labels['Text'] = _t(self::class . '.db_Text', 'Text');
-        $labels['DueDate'] = $labels['DueDate.Nice'] = _t(self::class . '.db_DueDate', 'Date');
-        $labels['DueTime'] = _t(self::class . '.db_DueTime', 'Time');
         $labels['Important'] = _t(self::class . '.db_Important', 'Important');
-        $labels['Member'] = $labels['MemberID'] = $labels['Member.Name'] = _t(
-            self::class . '.has_one_Member',
-            'Responsible'
-        );
-        $labels['IsDone'] = $labels['IsDone.Nice'] = _t(self::class . '.db_IsDone', 'Done');
+        $labels['IsArchived'] = $labels['IsArchived.Nice'] = _t(self::class . '.db_IsArchived', 'Archived');
+        $labels['Created'] = $labels['Created.Nice'] = _t(self::class . '.db_Created', 'Date');
         $labels['CreatedBy'] = $labels['CreatedBy.Name'] = _t(self::class . '.has_one_CreatedBy', 'Author');
         $labels['RecordTitle'] = _t(self::class . '.RECORD', 'Record');
         return $labels;
@@ -569,31 +354,40 @@ class Comment extends DataObject
 
     /**
      * Author, last editor, default type (the catalog's default entry) and who
-     * closed it when.
+     * archived it when.
      */
     protected function onBeforeWrite(): void
     {
         parent::onBeforeWrite();
-        $me = (int) Security::getCurrentUser()?->ID;
-        if (!$this->isInDB()) {
-            if (!$this->CreatedByID) {
-                $this->CreatedByID = $me;
-            }
-            if (!$this->TypeID && Catalogs::singleton()->exists(self::TYPE_CATALOG)) {
-                $this->TypeID = (int) Catalogs::singleton()->defaultEntry(self::TYPE_CATALOG)?->ID;
-            }
-        } elseif ($me && $this->isChanged()) {
-            $this->LastEditedByID = $me;
+        if (!$this->isInDB() && !$this->TypeID && Catalogs::singleton()->exists(self::TYPE_CATALOG)) {
+            $this->TypeID = (int) Catalogs::singleton()->defaultEntry(self::TYPE_CATALOG)?->ID;
         }
-        if ($this->isChanged('IsDone', DataObject::CHANGE_VALUE)) {
-            $this->DoneAt = $this->IsDone ? date('Y-m-d H:i:s') : null;
-            $this->DoneByID = $this->IsDone ? $me : 0;
+        $this->stampAuthor();
+        if ($this->isChanged('IsArchived', DataObject::CHANGE_VALUE)) {
+            $this->ArchivedAt = $this->IsArchived ? date('Y-m-d H:i:s') : null;
+            $this->ArchivedByID = $this->IsArchived ? (int) Security::getCurrentUser()?->ID : 0;
+        }
+    }
+
+    /**
+     * Tasks of the comment stay: those without their own text get the
+     * comment's text.
+     */
+    protected function onBeforeDelete(): void
+    {
+        parent::onBeforeDelete();
+        foreach ($this->Tasks() as $task) {
+            if (trim((string) $task->Text) === '') {
+                $task->Text = $this->Text;
+            }
+            $task->CommentID = 0;
+            $task->write();
         }
     }
 
     /**
      * The comment type Memo (default) when there are no types yet. Follow-ups of
-     * earlier versions (Flow_FollowUp) become comments of kind follow-up; the old
+     * earlier versions (Flow_FollowUp) become tasks of kind follow-up; the old
      * table is then renamed to _obsolete_Flow_FollowUp.
      */
     public function requireDefaultRecords(): void
@@ -609,10 +403,10 @@ class Comment extends DataObject
             return;
         }
         DB::query(
-            'INSERT INTO "Flow_Comment" ("ClassName", "Created", "LastEdited", "Kind", "Text", "DueDate",'
+            'INSERT INTO "Flow_Task" ("ClassName", "Created", "LastEdited", "Kind", "Text", "DueDate",'
             . ' "IsDone", "DoneAt", "RecordClass", "RecordID", "MemberID", "RuleID", "CreatedByID", "DoneByID")'
-            . ' SELECT ' . DB::get_conn()->quoteString(self::class) . ', "Created", "LastEdited", '
-            . DB::get_conn()->quoteString(self::FOLLOW_UP) . ', "Text", "DueDate", "IsDone", "DoneAt",'
+            . ' SELECT ' . DB::get_conn()->quoteString(Task::class) . ', "Created", "LastEdited", '
+            . DB::get_conn()->quoteString(Task::FOLLOW_UP) . ', "Text", "DueDate", "IsDone", "DoneAt",'
             . ' "CaseClass", "CaseID", "MemberID", "RuleID", "CreatedByID", "DoneByID" FROM "Flow_FollowUp"'
         );
         $count = DB::affected_rows();
@@ -621,43 +415,6 @@ class Comment extends DataObject
             $renameTo = '_obsolete_Flow_FollowUp' . $suffix;
         }
         DB::get_schema()->renameTable('Flow_FollowUp', $renameTo);
-        DB::alteration_message("Moved {$count} follow-ups to Flow_Comment", 'changed');
-    }
-
-    /**
-     * Visible to members who may view the record: through the controller that
-     * manages its class (or the record's own permission), never without login.
-     */
-    public function canView($member = null): bool
-    {
-        $member = $member ?? Security::getCurrentUser();
-        if (!$member) {
-            return false;
-        }
-        $record = $this->Record();
-        if (!$record->exists()) {
-            return false;
-        }
-        $controller = FollowUpController::recordControllerFor($record::class);
-        return $controller ? $controller->canView($member) : $record->canView($member);
-    }
-
-    public function canEdit($member = null): bool
-    {
-        return $this->canView($member);
-    }
-
-    public function canDelete($member = null): bool
-    {
-        return $this->canView($member);
-    }
-
-    /**
-     * @param mixed $member
-     * @param array<string, mixed> $context
-     */
-    public function canCreate($member = null, $context = []): bool
-    {
-        return (bool) ($member ?? Security::getCurrentUser());
+        DB::alteration_message("Moved {$count} follow-ups to Flow_Task", 'changed');
     }
 }
