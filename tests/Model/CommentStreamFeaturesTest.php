@@ -312,6 +312,8 @@ class CommentStreamFeaturesTest extends SapphireTest
         $parent->setRequest($request);
         $tasks = \Atwx\Flow\Controller\TaskSubController::create()->setParentContext($parent, (int) $this->ruth->ID);
         $tasks->setRequest($request);
+        // No scaffolded dropdown of all comments of the site (out of memory on real data)
+        $this->assertContains('Comment', (array) Task::config()->get('fdk_hidden_fields'));
         // The add action loads the model's defaults (kind to-do) first, then the parameters
         $fields = $tasks->add($request)['Form']->Fields();
         $this->assertSame('followup', $fields->dataFieldByName('Kind')?->getValue());
