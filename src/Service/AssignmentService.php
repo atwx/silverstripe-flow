@@ -65,7 +65,7 @@ class AssignmentService
             return false;
         }
         if ($toID === 0) {
-            $assignment?->delete();
+            $assignment->delete();
         } else {
             $assignment ??= Assignment::create([
                 'CaseClass' => $case->ClassName,
