@@ -1,18 +1,18 @@
 <%-- An entry on a page of the work list: tick off, date in bold, meta line, text, record;
      edit, delete and (to-do basket) take over. The actions answer htmx requests in place. --%>
-<% with $Comment %>
-<article id="fdk-followup-$ID" class="fdk-comment card card-sm bg-base-100 shadow-sm<% if $isOverdue %> border-l-4 border-error<% else_if $StreamHighlight %> fdk-comment-highlight border-l-4 border-primary<% end_if %>">
+<% with $Task %>
+<article id="fdk-followup-$ID" class="fdk-comment card card-sm bg-base-100 shadow-sm<% if $isOverdue %> border-l-4 border-error<% end_if %>">
     <div class="card-body flex-row gap-3 items-start">
         <% if $Up.CanEdit %>
         <input type="checkbox" class="checkbox checkbox-sm mt-1"
-               aria-label="<%t Atwx\Flow\Controller\CommentSubController.MARK_DONE 'Mark as done' %>: $Text.LimitCharacters(60).ATT"
+               aria-label="<%t Atwx\Flow\Controller\CommentSubController.MARK_DONE 'Mark as done' %>: $ShortText(60).ATT"
                hx-post="$Up.DoneLink" hx-vals='{"SecurityID": "$Up.Token"}'
                hx-target="#fdk-followup-$ID" hx-swap="outerHTML">
         <% end_if %>
         <div class="flex-1 min-w-0">
             <% if $DueLabel %><p class="font-semibold<% if $isOverdue %> text-error<% end_if %>">$DueLabel</p><% end_if %>
             <p class="text-xs text-base-content/60">$StreamMeta<% if $EditedByNote %> <span class="italic">· $EditedByNote</span><% end_if %></p>
-            <p class="whitespace-normal break-words"><% if $StreamLead %><strong>$StreamLead</strong> <% end_if %>$TextHtml</p>
+            <p class="whitespace-normal break-words"><strong>$StreamLead</strong> $TextHtml</p>
             <% if $RecordLink %><p class="text-sm mt-1"><a href="$RecordLink" class="link link-primary">$RecordTitle</a></p><% end_if %>
         </div>
         <div class="shrink-0 flex items-center gap-0.5">

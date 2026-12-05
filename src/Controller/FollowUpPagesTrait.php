@@ -2,7 +2,7 @@
 
 namespace Atwx\Flow\Controller;
 
-use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
@@ -131,7 +131,7 @@ trait FollowUpPagesTrait
      */
     protected function memberOptions(): array
     {
-        $ids = $this->openComments()->filter('MemberID:GreaterThan', 0)->columnUnique('MemberID');
+        $ids = $this->openTasks()->filter('MemberID:GreaterThan', 0)->columnUnique('MemberID');
         $me = Security::getCurrentUser();
         $options = [];
         foreach ($ids ? Member::get()->byIDs($ids) : [] as $member) {
@@ -171,8 +171,8 @@ trait FollowUpPagesTrait
     {
         $me = Security::getCurrentUser();
         $mode = (string) ($column['member'] ?? 'selectable');
-        $kinds = array_values(array_intersect((array) ($column['kind'] ?? Comment::TASK_KINDS), Comment::OPEN_KINDS));
-        $list = $this->openComments()->filter('Kind', $kinds ?: Comment::TASK_KINDS);
+        $kinds = array_values(array_intersect((array) ($column['kind'] ?? Task::DUE_KINDS), Task::KINDS));
+        $list = $this->openTasks()->filter('Kind', $kinds ?: Task::DUE_KINDS);
         $title = (string) ($column['title'] ?? '');
         switch ($mode) {
             case 'none':
@@ -198,18 +198,15 @@ trait FollowUpPagesTrait
                         : $title . ' – ' . $chosen->getName();
                 }
         }
-        $list = $list->orderBy(
-            'CASE WHEN "Flow_Comment"."DueDate" IS NULL THEN 1 ELSE 0 END, "Flow_Comment"."DueDate" ASC,'
-            . ' "Flow_Comment"."DueTime" ASC, "Flow_Comment"."Created" ASC, "Flow_Comment"."ID" ASC'
-        );
+        $list = Task::dueOrder($list);
         $limit = (int) static::config()->get('page_column_limit');
         $actions = (array) ($column['actions'] ?? []);
         $member = (string) $this->getRequest()->getVar('member');
         $memberQuery = $member === 'all' ? '?member=all' : ((int) $member ? '?member=' . (int) $member : '');
         $backURL = $this->Link($pageKey) . $memberQuery;
         $entries = ArrayList::create();
-        foreach ($list->limit($limit) as $comment) {
-            $entries->push($this->followUpEntry($comment, $actions, $backURL));
+        foreach ($list->limit($limit) as $task) {
+            $entries->push($this->followUpEntry($task, $actions, $backURL));
         }
         return ArrayData::create([
             'Key' => $pageKey . '-' . $index,
@@ -223,22 +220,22 @@ trait FollowUpPagesTrait
     /**
      * @param array<int, string> $actions extra actions of the column ("take")
      */
-    protected function followUpEntry(Comment $comment, array $actions, string $backURL): ArrayData
+    protected function followUpEntry(Task $task, array $actions, string $backURL): ArrayData
     {
-        $canEdit = $comment->canEdit();
-        $controller = self::recordControllerFor((string) $comment->RecordClass);
-        $editLink = $canEdit && $controller && $controller->hasMethod('comments')
-            ? $controller->Link('comments/' . $comment->RecordID . '/edit/' . $comment->ID)
+        $canEdit = $task->canEdit();
+        $controller = self::recordControllerFor((string) $task->RecordClass);
+        $editLink = $canEdit && $controller && $controller->hasMethod('tasks')
+            ? $controller->Link('tasks/' . $task->RecordID . '/edit/' . $task->ID)
                 . '?BackURL=' . rawurlencode($backURL)
             : null;
         return ArrayData::create([
-            'Comment' => $comment,
+            'Task' => $task,
             'CanEdit' => $canEdit,
-            'CanDelete' => $comment->canDelete(),
+            'CanDelete' => $task->canDelete(),
             'EditLink' => $editLink,
-            'DoneLink' => $this->Link('done/' . $comment->ID),
-            'RemoveLink' => $this->Link('remove/' . $comment->ID),
-            'TakeLink' => in_array('take', $actions, true) && $canEdit ? $this->Link('take/' . $comment->ID) : null,
+            'DoneLink' => $this->Link('done/' . $task->ID),
+            'RemoveLink' => $this->Link('remove/' . $task->ID),
+            'TakeLink' => in_array('take', $actions, true) && $canEdit ? $this->Link('take/' . $task->ID) : null,
             'Token' => SecurityToken::inst()->getValue(),
         ]);
     }
@@ -248,9 +245,9 @@ trait FollowUpPagesTrait
      */
     public function done(HTTPRequest $request): HTTPResponse
     {
-        return $this->changeEntry($request, 'canEdit', function (Comment $comment) {
-            $comment->IsDone = true;
-            $comment->write();
+        return $this->changeEntry($request, 'canEdit', function (Task $task) {
+            $task->IsDone = true;
+            $task->write();
         });
     }
 
@@ -260,9 +257,9 @@ trait FollowUpPagesTrait
      */
     public function take(HTTPRequest $request): HTTPResponse
     {
-        $response = $this->changeEntry($request, 'canEdit', function (Comment $comment) {
-            $comment->MemberID = (int) Security::getCurrentUser()?->ID;
-            $comment->write();
+        $response = $this->changeEntry($request, 'canEdit', function (Task $task) {
+            $task->MemberID = (int) Security::getCurrentUser()?->ID;
+            $task->write();
         });
         return $response->getStatusCode() === 200 ? $response->addHeader('HX-Refresh', 'true') : $response;
     }
@@ -272,7 +269,7 @@ trait FollowUpPagesTrait
      */
     public function remove(HTTPRequest $request): HTTPResponse
     {
-        return $this->changeEntry($request, 'canDelete', fn (Comment $comment) => $comment->delete());
+        return $this->changeEntry($request, 'canDelete', fn (Task $task) => $task->delete());
     }
 
     private function changeEntry(HTTPRequest $request, string $permission, callable $change): HTTPResponse
@@ -280,11 +277,11 @@ trait FollowUpPagesTrait
         if (!$request->isPOST() || !SecurityToken::inst()->checkRequest($request)) {
             return $this->httpError(400);
         }
-        $comment = $this->openComments()->byID((int) $request->param('ID'));
-        if (!$comment instanceof Comment || !$comment->$permission()) {
+        $task = $this->openTasks()->byID((int) $request->param('ID'));
+        if (!$task instanceof Task || !$task->$permission()) {
             return $this->httpError(404);
         }
-        $change($comment);
+        $change($task);
         if ($this->isHtmxRequest()) {
             return HTTPResponse::create('', 200);
         }

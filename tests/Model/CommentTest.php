@@ -8,6 +8,7 @@ use Atwx\Flow\Controller\FollowUpController;
 use Atwx\Flow\Extension\CaseFileExtension;
 use Atwx\Flow\Model\Comment;
 use Atwx\Flow\Model\Status;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Tests\Stubs\TestCourse;
 use Atwx\Flow\Tests\Stubs\TestCourseController;
 use Atwx\Flow\Tests\Stubs\TestParticipant;
@@ -75,52 +76,91 @@ class CommentTest extends SapphireTest
         return $comment;
     }
 
-    public function testListOrderUpcomingThenImportantThenLatest(): void
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function task(DataObject $record, string $text, array $fields = []): Task
+    {
+        $task = Task::create(array_merge([
+            'RecordClass' => $record->ClassName,
+            'RecordID' => $record->ID,
+            'Text' => $text,
+        ], $fields));
+        $task->write();
+        return $task;
+    }
+
+    public function testListOrderPinnedThenNewest(): void
     {
         $course = $this->course();
         $old = $this->comment($course, 'alt');
         $this->comment($course, 'wichtig', ['Important' => true]);
-        $this->comment($course, 'übermorgen', ['DueDate' => date('Y-m-d', strtotime('+2 days'))]);
-        $this->comment($course, 'morgen', ['DueDate' => date('Y-m-d', strtotime('+1 day')), 'DueTime' => '09:30']);
-        $this->comment($course, 'vorbei', ['DueDate' => '2020-01-01']);
         $this->comment($course, 'neu');
-        DB::query('UPDATE "Flow_Comment" SET "LastEdited" = \'2020-01-01 00:00:00\' WHERE "ID" = ' . $old->ID);
+        DB::query('UPDATE "Flow_Comment" SET "Created" = \'2020-01-01 00:00:00\' WHERE "ID" = ' . $old->ID);
 
-        $texts = Comment::inListOrder(Comment::forRecord($course))->column('Text');
-        $this->assertSame(['morgen', 'übermorgen', 'wichtig', 'neu', 'vorbei', 'alt'], $texts);
+        $texts = Comment::streamOrder(Comment::forRecord($course))->column('Text');
+        $this->assertSame(['wichtig', 'neu', 'alt'], $texts);
     }
 
-    public function testAuthorStaysTypeDefaultsAndSummary(): void
+    public function testAuthorStaysTypeDefaultsArchive(): void
     {
         Comment::singleton()->requireDefaultRecords();
         $course = $this->course();
-        $comment = $this->comment($course, 'Schule anrufen', [
-            'Kind' => Comment::FOLLOW_UP,
-            'MemberID' => $this->olga->ID,
-            'DueDate' => '2030-05-01',
-            'DueTime' => '14:00:00',
-        ]);
+        $comment = $this->comment($course, 'Schule angerufen');
         $this->assertSame((int) $this->olga->ID, (int) $comment->CreatedByID);
         $type = $comment->Type();
         $this->assertTrue($type->exists(), 'default type of the catalog');
         $this->assertSame('Memo', $type->Title);
-        $this->assertSame('Wiedervorlage (Olga): Schule anrufen', $comment->getSummary());
-        $this->assertSame('01.05.2030 14:00', $comment->getDueLabel());
+        $this->assertSame('Memo: Schule angerufen', $comment->getSummary());
 
         $berta = Member::create(['Email' => 'berta@example.com', 'FirstName' => 'Berta']);
         $berta->write();
         $this->logInAs($berta);
-        $comment->Text = 'Schule zurückrufen';
+        $comment->Text = 'Schule zurückgerufen';
+        $comment->IsArchived = true;
         $comment->write();
         $this->assertSame((int) $this->olga->ID, (int) $comment->CreatedByID);
         $this->assertSame((int) $berta->ID, (int) $comment->LastEditedByID);
+        $this->assertSame((int) $berta->ID, (int) $comment->ArchivedByID);
+        $this->assertNotEmpty($comment->ArchivedAt);
 
         $comment->Text = str_repeat('x', 2001);
         $this->assertFalse($comment->validate()->isValid());
         $this->assertTrue(Catalogs::singleton()->exists(Comment::TYPE_CATALOG));
     }
 
-    public function testCommentsOnARecordThatIsNoCaseFile(): void
+    public function testTaskSummaryDoneAndCommentText(): void
+    {
+        $course = $this->course();
+        $task = $this->task($course, 'Schule anrufen', [
+            'Kind' => Task::FOLLOW_UP,
+            'MemberID' => $this->olga->ID,
+            'DueDate' => '2030-05-01',
+            'DueTime' => '14:00:00',
+        ]);
+        $this->assertSame((int) $this->olga->ID, (int) $task->CreatedByID);
+        $this->assertSame('Wiedervorlage (Olga): Schule anrufen', $task->getSummary());
+        $this->assertSame('01.05.2030 14:00', $task->getDueLabel());
+        $this->assertFalse($task->isOverdue());
+        $task->IsDone = true;
+        $task->write();
+        $this->assertSame((int) $this->olga->ID, (int) $task->DoneByID);
+
+        // A task of a comment may go without text and shows the comment's text;
+        // deleting the comment keeps the task with that text.
+        $comment = $this->comment($course, 'Telefonat mit der Mutter');
+        $attached = $this->task($course, '', ['Kind' => Task::TODO, 'CommentID' => $comment->ID]);
+        $this->assertSame('Telefonat mit der Mutter', $attached->getDisplayText());
+        $this->assertSame(['To-Do'], array_map(fn (Task $t) => $t->getKindLabel(), $comment->getTaskList()->toArray()));
+        $this->assertFalse(Task::create(['Kind' => Task::TODO, 'Text' => ''])->validate()->isValid(), 'text required');
+        $comment->delete();
+        $attached = Task::get()->byID($attached->ID);
+        $this->assertNotNull($attached);
+        $this->assertSame(0, (int) $attached->CommentID);
+        $this->assertSame('Telefonat mit der Mutter', $attached->Text);
+    }
+
+    public function testCommentsAndTasksOnARecordThatIsNoCaseFile(): void
     {
         $course = $this->course();
         $ruth = TestParticipant::create(['Name' => 'Ruth', 'Email' => 'ruth@example.org', 'CourseID' => $course->ID]);
@@ -133,23 +173,34 @@ class CommentTest extends SapphireTest
 
         $sub = $this->sub($ruth);
         $form = $sub->EditForm();
-        $data = ['Kind' => Comment::TODO, 'Text' => 'Bescheinigung schicken', 'Important' => 1];
+        $data = ['Text' => 'Mutter rief an', 'Important' => 1];
         $form->loadDataFrom($data);
         $sub->save($data, $form);
-        $todo = Comment::get()->find('Text', 'Bescheinigung schicken');
+        $comment = Comment::get()->find('Text', 'Mutter rief an');
+        $this->assertNotNull($comment);
+        $this->assertSame(TestParticipant::class, $comment->RecordClass);
+        $this->assertSame((int) $ruth->ID, (int) $comment->RecordID);
+        $this->assertTrue($comment->canView());
+        $this->assertSame(1, $ruth->FlowComments()->count());
+
+        $tasks = $this->tasks($ruth);
+        $form = $tasks->EditForm();
+        $data = ['Kind' => Task::TODO, 'Text' => 'Bescheinigung schicken', 'MemberID' => ''];
+        $form->loadDataFrom($data);
+        $tasks->save($data, $form);
+        $todo = Task::get()->find('Text', 'Bescheinigung schicken');
         $this->assertNotNull($todo);
         $this->assertSame(TestParticipant::class, $todo->RecordClass);
         $this->assertSame((int) $ruth->ID, (int) $todo->RecordID);
-        $this->assertTrue($todo->canView());
-        $this->assertSame(1, $ruth->FlowComments()->count());
+        $this->assertSame(0, (int) $todo->CommentID);
 
         // The to-do basket: to-dos without anyone responsible; take over.
         $overview = $this->overview(['view' => 'basket']);
         $this->assertSame(['Bescheinigung schicken'], $overview->Items()->column('Text'));
         $actions = (new \ReflectionMethod($overview, 'defineBulkActions'))->invoke($overview);
         $take = array_values(array_filter($actions, fn ($action) => $action->getName() === 'take'))[0];
-        $take->handle(Comment::get()->filter('ID', $todo->ID), null);
-        $this->assertSame((int) $this->olga->ID, (int) Comment::get()->byID($todo->ID)?->MemberID, 'taken over');
+        $take->handle(Task::get()->filter('ID', $todo->ID), null);
+        $this->assertSame((int) $this->olga->ID, (int) Task::get()->byID($todo->ID)?->MemberID, 'taken over');
         $this->assertSame([], $this->overview(['view' => 'basket'])->Items()->column('Text'));
         $this->assertSame(['Bescheinigung schicken'], $this->overview(['view' => 'todos'])->Items()->column('Text'));
         $this->assertSame([], $this->overview(['view' => 'mine'])->Items()->column('Text'), 'no follow-up');
@@ -160,6 +211,7 @@ class CommentTest extends SapphireTest
 
         $ruth->delete();
         $this->assertSame(0, Comment::get()->filter('RecordClass', TestParticipant::class)->count());
+        $this->assertSame(0, Task::get()->filter('RecordClass', TestParticipant::class)->count());
     }
 
     public function testFollowUpsOfEarlierVersionsAreMoved(): void
@@ -178,9 +230,9 @@ class CommentTest extends SapphireTest
 
         Comment::singleton()->requireDefaultRecords();
 
-        $moved = Comment::get()->find('Text', 'Alt');
+        $moved = Task::get()->find('Text', 'Alt');
         $this->assertNotNull($moved);
-        $this->assertSame(Comment::FOLLOW_UP, $moved->Kind);
+        $this->assertSame(Task::FOLLOW_UP, $moved->Kind);
         $this->assertSame((int) $course->ID, (int) $moved->RecordID);
         $this->assertSame('2026-02-01', $moved->DueDate);
         $this->assertSame((int) $this->olga->ID, (int) $moved->MemberID);
@@ -195,6 +247,17 @@ class CommentTest extends SapphireTest
         $request->setSession(new Session([]));
         $parent->setRequest($request);
         $sub = CommentSubController::create()->setParentContext($parent, (int) $record->ID);
+        $sub->setRequest($request);
+        return $sub;
+    }
+
+    private function tasks(DataObject $record): \Atwx\Flow\Controller\TaskSubController
+    {
+        $parent = TestParticipantController::create();
+        $request = new HTTPRequest('POST', 'test-participants/tasks/' . $record->ID . '/save');
+        $request->setSession(new Session([]));
+        $parent->setRequest($request);
+        $sub = \Atwx\Flow\Controller\TaskSubController::create()->setParentContext($parent, (int) $record->ID);
         $sub->setRequest($request);
         return $sub;
     }

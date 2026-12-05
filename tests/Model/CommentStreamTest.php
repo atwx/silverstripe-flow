@@ -6,6 +6,7 @@ use Atwx\Flow\Config\ConfigImporter;
 use Atwx\Flow\Controller\CommentSubController;
 use Atwx\Flow\Controller\FollowUpController;
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Tests\Stubs\TestCourse;
 use Atwx\Flow\Tests\Stubs\TestCourseController;
 use Atwx\Flow\Tests\Stubs\TestParticipant;
@@ -90,25 +91,36 @@ class CommentStreamTest extends SapphireTest
         return $sub;
     }
 
-    public function testStreamOrderHighlightAndEntryText(): void
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function task(TestParticipant $record, array $data): Task
+    {
+        $task = Task::create(array_merge([
+            'RecordClass' => TestParticipant::class,
+            'RecordID' => $record->ID,
+        ], $data));
+        $task->write();
+        return $task;
+    }
+
+    public function testStreamOrderHighlightTasksAboveAndEntryText(): void
     {
         $ruth = $this->participant();
         $old = $this->comment($ruth, ['Text' => "Erste Zeile\nzweite", 'Created' => '2026-01-01 10:00:00']);
         $new = $this->comment($ruth, ['Text' => 'Neu', 'Created' => '2026-02-01 10:00:00']);
         $important = $this->comment($ruth, ['Text' => 'Wichtig', 'Important' => true, 'Created' => '2025-01-01']);
-        $appointment = $this->comment($ruth, [
-            'Kind' => Comment::APPOINTMENT, 'Text' => 'Gespräch', 'DueDate' => '2026-12-01', 'DueTime' => '10:00',
+        $appointment = $this->task($ruth, [
+            'Kind' => Task::APPOINTMENT, 'Text' => 'Gespräch', 'DueDate' => '2026-12-01', 'DueTime' => '10:00',
             'MemberID' => $this->olga->ID,
         ]);
+        $this->task($ruth, ['Kind' => Task::FOLLOW_UP, 'Text' => 'Nachfassen', 'CommentID' => $new->ID]);
 
         $order = Comment::streamOrder(Comment::forRecord($ruth))->column('ID');
-        $this->assertSame([$appointment->ID, $important->ID, $new->ID, $old->ID], $order);
-        $this->assertTrue($appointment->getStreamHighlight());
+        $this->assertSame([$important->ID, $new->ID, $old->ID], $order);
         $this->assertTrue($important->getStreamHighlight());
         $this->assertFalse($new->getStreamHighlight());
         $this->assertSame('Termin (Olga O):', $appointment->getStreamLead());
-        $this->assertSame('Termin: 01.12.2026 10:00', $appointment->getStreamDue());
-        $this->assertSame('', $old->getStreamLead(), 'memo without lead');
         $this->assertSame("Erste Zeile<br>\nzweite", (string) $old->getTextHtml());
         $this->assertStringStartsWith('01.01.2026', $old->getStreamMeta());
 
@@ -117,8 +129,15 @@ class CommentStreamTest extends SapphireTest
         $html = (string) $response->getBody();
         $this->assertStringContainsString('fdk-comment-stream', $html);
         $this->assertStringContainsString('fdk-comment-highlight', $html);
-        $this->assertLessThan(strpos($html, 'Neu<'), strpos($html, 'Gespräch'), 'appointment first');
-        $this->assertStringContainsString('name="ids[]"', $html, 'checkboxes for deleting several');
+        // Tasks above the comments, each kind for itself
+        $this->assertLessThan(strpos($html, 'fdk-comment-stream'), strpos($html, 'Gespräch'), 'tasks first');
+        $this->assertStringContainsString('data-kind="appointment"', $html);
+        $this->assertStringContainsString('data-kind="followup"', $html);
+        $this->assertStringNotContainsString('min-w-56" data-kind="todo"', $html, 'no empty group');
+        $this->assertStringContainsString('Wiedervorlage', $html, 'task badge at its comment');
+        $this->assertStringContainsString('name="ids[]"', $html, 'checkboxes for the selection');
+        $this->assertMatchesRegularExpression('/class="fdk-comment-bulk hidden/', $html, 'only after selecting');
+        $this->assertStringContainsString('Ausgewählte archivieren', $html);
     }
 
     public function testDeleteSelectedOnlyOwnRecordsWithToken(): void
@@ -148,14 +167,14 @@ class CommentStreamTest extends SapphireTest
     public function testFollowUpListAsStreamWithRecordLinksAndBulkDelete(): void
     {
         $ruth = $this->participant();
-        $this->comment($ruth, [
-            'Kind' => Comment::FOLLOW_UP,
+        $this->task($ruth, [
+            'Kind' => Task::FOLLOW_UP,
             'Text' => 'Anrufen',
             'DueDate' => date('Y-m-d'),
             'MemberID' => $this->olga->ID,
         ]);
-        $this->comment($ruth, [
-            'Kind' => Comment::APPOINTMENT,
+        $this->task($ruth, [
+            'Kind' => Task::APPOINTMENT,
             'Text' => 'Treffen',
             'DueDate' => '2099-01-01',
             'MemberID' => $this->olga->ID,

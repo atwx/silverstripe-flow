@@ -7,6 +7,7 @@ use Atwx\Flow\Config\ConfigImporter;
 use Atwx\Flow\Controller\CommentSubController;
 use Atwx\Flow\Extension\CaseFileExtension;
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\Responsibility;
 use Atwx\Flow\Model\Status;
 use Atwx\Flow\Service\AssignmentService;
@@ -74,10 +75,10 @@ class CommentRecordTest extends SapphireTest
         $actor = MemberActor::current();
         $this->assertNotNull($actor);
         TransitionService::singleton()->transition($course, 'with_speaker', $actor);
-        $followUp = Comment::forRecord($ruth)->first();
+        $followUp = Task::forRecord($ruth)->first();
         $this->assertNotNull($followUp, 'the rule puts the follow-up on the comment record');
-        $this->assertSame(Comment::FOLLOW_UP, $followUp->Kind);
-        $this->assertSame(0, Comment::forRecord($course)->count());
+        $this->assertSame(Task::FOLLOW_UP, $followUp->Kind);
+        $this->assertSame(0, Task::forRecord($course)->count());
 
         $parent = TestCourseController::create();
         $request = new HTTPRequest('GET', 'test-courses/comments/' . $course->ID);
@@ -91,7 +92,7 @@ class CommentRecordTest extends SapphireTest
         $withSpeaker = Status::get()->filter(['Code' => 'with_speaker', 'Workflow.Code' => 'course'])->first();
         $review = Status::get()->filter(['Code' => 'review', 'Workflow.Code' => 'course'])->first();
         FollowUpService::singleton()->onStatusChange($course, (int) $withSpeaker?->ID, (int) $review?->ID, null);
-        $this->assertTrue((bool) Comment::get()->byID($followUp->ID)?->IsDone, 'closed on leave');
+        $this->assertTrue((bool) Task::get()->byID($followUp->ID)?->IsDone, 'closed on leave');
     }
 
     public function testEnsureDefaultType(): void

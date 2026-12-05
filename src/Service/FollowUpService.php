@@ -3,6 +3,7 @@
 namespace Atwx\Flow\Service;
 
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\FollowUpRule;
 use SilverStripe\Core\Injector\Injectable;
 use SilverStripe\ORM\DataObject;
@@ -11,7 +12,7 @@ use SilverStripe\Security\Member;
 /**
  * Applies the follow-up rules when the status of a case file changes: closes
  * the open follow-ups of rules of the old status (close on leave) and creates
- * those of the new status (comments of kind follow-up).
+ * those of the new status (tasks of kind follow-up).
  */
 class FollowUpService
 {
@@ -24,7 +25,7 @@ class FollowUpService
         if ($fromID) {
             $leaving = FollowUpRule::get()->filter(['StatusID' => $fromID, 'CloseOnLeave' => true])->column('ID');
             if ($leaving) {
-                $open = Comment::get()->filter([
+                $open = Task::get()->filter([
                     'RecordClass' => $record->ClassName,
                     'RecordID' => $record->ID,
                     'RuleID' => $leaving,
@@ -41,8 +42,8 @@ class FollowUpService
             $member = $responsibility->exists()
                 ? AssignmentService::singleton()->assignee($case, $responsibility)
                 : null;
-            Comment::create([
-                'Kind' => Comment::FOLLOW_UP,
+            Task::create([
+                'Kind' => Task::FOLLOW_UP,
                 'RecordClass' => $record->ClassName,
                 'RecordID' => $record->ID,
                 'RuleID' => $rule->ID,

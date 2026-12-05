@@ -5,9 +5,10 @@ namespace Atwx\Flow\Tests\Service;
 use Atwx\Flow\Actor\MemberActor;
 use Atwx\Flow\Config\ConfigImporter;
 use Atwx\Flow\Controller\FollowUpController;
-use Atwx\Flow\Controller\CommentSubController;
+use Atwx\Flow\Controller\TaskSubController;
 use Atwx\Flow\Extension\CaseFileExtension;
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\Responsibility;
 use Atwx\Flow\Model\Status;
 use Atwx\Flow\Service\AssignmentService;
@@ -78,7 +79,7 @@ class FollowUpTest extends SapphireTest
         $this->assertNotNull($actor);
         TransitionService::singleton()->transition($course, 'with_speaker', $actor);
 
-        $followUp = Comment::get()->filter(['RecordClass' => TestCourse::class, 'RecordID' => $course->ID])->first();
+        $followUp = Task::get()->filter(['RecordClass' => TestCourse::class, 'RecordID' => $course->ID])->first();
         $this->assertNotNull($followUp);
         $this->assertSame('Referent:in nachfassen', $followUp->Text);
         $this->assertSame(date('Y-m-d', (int) strtotime('+7 days')), $followUp->DueDate);
@@ -90,7 +91,7 @@ class FollowUpTest extends SapphireTest
             $this->statusID('review'),
             null
         );
-        $closed = Comment::get()->byID($followUp->ID);
+        $closed = Task::get()->byID($followUp->ID);
         $this->assertNotNull($closed);
         $this->assertTrue((bool) $closed->IsDone, 'closed when the status is left');
         $this->assertNotNull($closed->DoneAt);
@@ -103,10 +104,10 @@ class FollowUpTest extends SapphireTest
     {
         $course = $this->course();
         $parent = TestCourseController::create();
-        $request = new HTTPRequest('POST', 'test-courses/comments/' . $course->ID . '/save');
+        $request = new HTTPRequest('POST', 'test-courses/tasks/' . $course->ID . '/save');
         $request->setSession(new Session([]));
         $parent->setRequest($request);
-        $sub = CommentSubController::create()->setParentContext($parent, (int) $course->ID);
+        $sub = TaskSubController::create()->setParentContext($parent, (int) $course->ID);
         $sub->setRequest($request);
 
         $form = $sub->EditForm();
@@ -114,7 +115,7 @@ class FollowUpTest extends SapphireTest
         $form->loadDataFrom($data);
         $sub->save($data, $form);
 
-        $followUp = Comment::get()->find('Text', 'Anrufen');
+        $followUp = Task::get()->find('Text', 'Anrufen');
         $this->assertNotNull($followUp);
         $this->assertSame(TestCourse::class, $followUp->RecordClass);
         $this->assertSame((int) $course->ID, (int) $followUp->RecordID);
@@ -124,17 +125,17 @@ class FollowUpTest extends SapphireTest
     public function testOverviewListsOpenFollowUpsWithLinkToTheCaseFile(): void
     {
         $course = $this->course();
-        $due = Comment::create([
-            'Kind' => Comment::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
+        $due = Task::create([
+            'Kind' => Task::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
             'Text' => 'fällig', 'DueDate' => date('Y-m-d'), 'MemberID' => $this->olga->ID,
         ]);
         $due->write();
-        Comment::create([
-            'Kind' => Comment::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
+        Task::create([
+            'Kind' => Task::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
             'Text' => 'später', 'DueDate' => '2099-01-01', 'MemberID' => $this->olga->ID,
         ])->write();
-        Comment::create([
-            'Kind' => Comment::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
+        Task::create([
+            'Kind' => Task::FOLLOW_UP, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID,
             'Text' => 'erledigt', 'DueDate' => '2020-01-01', 'IsDone' => true,
         ])->write();
 
@@ -158,20 +159,20 @@ class FollowUpTest extends SapphireTest
         $todos = FollowUpController::countTodos();
         $appointments = FollowUpController::countAppointments();
         $comment = function (string $kind, string $date, int $member, bool $done = false) use ($course): void {
-            Comment::create([
+            Task::create([
                 'Kind' => $kind, 'RecordClass' => TestCourse::class, 'RecordID' => $course->ID, 'Text' => 'x',
                 'DueDate' => $date, 'MemberID' => $member, 'IsDone' => $done,
             ])->write();
         };
         $me = (int) $this->olga->ID;
-        $comment(Comment::FOLLOW_UP, date('Y-m-d', strtotime('-1 day')), $me);
-        $comment(Comment::TODO, date('Y-m-d'), $me);
-        $comment(Comment::TODO, '2099-01-01', $me);
-        $comment(Comment::FOLLOW_UP, date('Y-m-d'), 0);
-        $comment(Comment::FOLLOW_UP, date('Y-m-d'), $me, true);
-        $comment(Comment::APPOINTMENT, date('Y-m-d', strtotime('+2 days')), $me);
-        $comment(Comment::APPOINTMENT, date('Y-m-d', strtotime('+30 days')), $me);
-        $comment(Comment::APPOINTMENT, date('Y-m-d', strtotime('-1 day')), $me);
+        $comment(Task::FOLLOW_UP, date('Y-m-d', strtotime('-1 day')), $me);
+        $comment(Task::TODO, date('Y-m-d'), $me);
+        $comment(Task::TODO, '2099-01-01', $me);
+        $comment(Task::FOLLOW_UP, date('Y-m-d'), 0);
+        $comment(Task::FOLLOW_UP, date('Y-m-d'), $me, true);
+        $comment(Task::APPOINTMENT, date('Y-m-d', strtotime('+2 days')), $me);
+        $comment(Task::APPOINTMENT, date('Y-m-d', strtotime('+30 days')), $me);
+        $comment(Task::APPOINTMENT, date('Y-m-d', strtotime('-1 day')), $me);
 
         $this->assertSame($due + 2, FollowUpController::countDue(), 'mine, due today or earlier, open');
         $this->assertSame($todos + 2, FollowUpController::countTodos());
@@ -191,8 +192,10 @@ class FollowUpTest extends SapphireTest
     {
         $course = $this->course();
         Comment::create(['RecordClass' => TestCourse::class, 'RecordID' => $course->ID, 'Text' => 'x'])->write();
+        Task::create(['RecordClass' => TestCourse::class, 'RecordID' => $course->ID, 'Text' => 'y'])->write();
         $course->delete();
         $this->assertSame(0, Comment::get()->count());
+        $this->assertSame(0, Task::get()->count());
     }
 
     /**

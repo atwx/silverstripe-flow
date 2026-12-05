@@ -3,12 +3,14 @@
 namespace Atwx\Flow\Extension;
 
 use Atwx\Flow\Controller\CommentSubController;
+use Atwx\Flow\Controller\TaskSubController;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskController;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Extension;
 
 /**
- * Adds the sub-list of comments (<segment>/comments/<ID>) to a frontdesk
+ * Adds the sub-list of comments (<segment>/comments/<ID>) and the forms of
+ * tasks (<segment>/tasks/<ID>) to a frontdesk
  * controller whose records are no case files (FlowCaseController has it):
  *
  *   App\Controllers\SchoolController:
@@ -31,10 +33,16 @@ class CommentsControllerExtension extends Extension
 
     private static array $allowed_actions = [
         'comments',
+        'tasks',
     ];
 
     public function comments(HTTPRequest $request): CommentSubController
     {
         return CommentSubController::create()->setParentContext($this->getOwner(), (int) $request->param('ID'));
+    }
+
+    public function tasks(HTTPRequest $request): TaskSubController
+    {
+        return TaskSubController::create()->setParentContext($this->getOwner(), (int) $request->param('ID'));
     }
 }

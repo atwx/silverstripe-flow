@@ -5,7 +5,7 @@ namespace Atwx\Flow\Tests\Service;
 use Atwx\Flow\Config\ConfigImporter;
 use Atwx\Flow\Controller\FollowUpController;
 use Atwx\Flow\Extension\CaseFileExtension;
-use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\Status;
 use Atwx\Flow\Service\FollowUpDigest;
 use Atwx\Flow\Service\MailService;
@@ -59,13 +59,13 @@ class FollowUpDigestTest extends SapphireTest
         return $member;
     }
 
-    private function followUp(string $title, string $due, Member $member, bool $done = false): Comment
+    private function followUp(string $title, string $due, Member $member, bool $done = false): Task
     {
         $course = TestCourse::create(['Title' => $title]);
         $statusID = Status::get()->filter(['Code' => 'draft', 'Workflow.Code' => 'course'])->first()?->ID;
         CaseFileExtension::writeStatus($course, (int) $statusID);
-        $followUp = Comment::create([
-            'Kind' => Comment::FOLLOW_UP,
+        $followUp = Task::create([
+            'Kind' => Task::FOLLOW_UP,
             'RecordClass' => TestCourse::class,
             'RecordID' => $course->ID,
             'Text' => 'Nachfassen',

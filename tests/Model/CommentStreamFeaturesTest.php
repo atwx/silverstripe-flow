@@ -8,6 +8,7 @@ use Atwx\Flow\Controller\FollowUpController;
 use Atwx\Flow\Model\Comment;
 use Atwx\Flow\Model\CommentReference;
 use Atwx\Flow\Model\CommentType;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Tests\Stubs\TestCourse;
 use Atwx\Flow\Tests\Stubs\TestCourseController;
 use Atwx\Flow\Tests\Stubs\TestParticipant;
@@ -88,6 +89,19 @@ class CommentStreamFeaturesTest extends SapphireTest
     }
 
     /**
+     * @param array<string, mixed> $data
+     */
+    private function task(array $data): Task
+    {
+        $task = Task::create(array_merge([
+            'RecordClass' => TestParticipant::class,
+            'RecordID' => $this->ruth->ID,
+        ], $data));
+        $task->write();
+        return $task;
+    }
+
+    /**
      * @param array<string, string> $get
      * @param array<string, mixed> $post
      * @param array<string, string> $params
@@ -127,45 +141,90 @@ class CommentStreamFeaturesTest extends SapphireTest
         return $type;
     }
 
-    public function testOpenAreaAndDoneEntries(): void
+    public function testTaskAreaByKindAndDoneTasks(): void
     {
-        $todo = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Zeugnis anfordern', 'DueDate' => '2026-11-20',
+        $todo = $this->task(['Kind' => Task::TODO, 'Text' => 'Zeugnis anfordern', 'DueDate' => '2026-11-20',
             'MemberID' => $this->olga->ID]);
-        $appointment = $this->comment(['Kind' => Comment::APPOINTMENT, 'Text' => 'Interview', 'DueDate' => '2026-11-28',
+        $appointment = $this->task(['Kind' => Task::APPOINTMENT, 'Text' => 'Interview', 'DueDate' => '2026-11-28',
             'DueTime' => '10:00']);
         $memo = $this->comment(['Text' => 'Mutter angerufen']);
-        $done = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Bogen senden', 'IsDone' => true]);
+        $this->task(['Kind' => Task::TODO, 'Text' => 'Bogen senden', 'IsDone' => true]);
 
         $sub = $this->sub();
-        $this->assertSame([$todo->ID, $appointment->ID], $sub->OpenItems()->column('ID'));
-        $this->assertSame('To-Do · Zeugnis anfordern · fällig 20.11. · OO', $todo->getOpenLine());
-        $this->assertSame('Termin · Interview · 28.11. 10:00', $appointment->getOpenLine());
-        $this->assertSame([$memo->ID], $sub->Items()->column('ID'), 'open ones above, done ones hidden');
-        $this->assertEqualsCanonicalizing([$memo->ID, $done->ID], $this->sub(['done' => '1'])->Items()->column('ID'));
+        $groups = $sub->TaskGroups();
+        $this->assertSame(['todo', 'appointment'], $groups->column('Kind'), 'only kinds with tasks, in order');
+        $this->assertSame(['To-Dos', 'Termine'], $groups->column('Title'));
+        $this->assertSame([$todo->ID], $groups->first()->Items->column('ID'), 'done ones hidden');
+        $this->assertSame('OO', $todo->getMemberInitials());
+        $this->assertSame([$memo->ID], $sub->Items()->column('ID'), 'tasks are no comments');
+        $this->assertSame(2, $this->sub(['tasksdone' => '1'])->TaskGroups()->first()->Items->count());
+        $this->assertSame(['To-Do', 'Wiedervorlage', 'Termin'], $sub->TaskAddLinks()->column('Title'));
 
         $html = $this->html();
-        $this->assertStringContainsString('Offen (2)', $html);
-        $this->assertStringContainsString('erledigte einblenden', $html);
-        $this->assertStringContainsString('comments/' . $this->ruth->ID . '/toggledone/' . $todo->ID, $html);
+        $this->assertStringContainsString('To-Dos (1)', $html);
+        $this->assertStringContainsString('Termine (1)', $html);
+        $this->assertStringContainsString('28.11. 10:00', $html);
+        $this->assertStringContainsString('1 erledigte einblenden', $html);
+        $this->assertStringContainsString('comments/' . $this->ruth->ID . '/toggletask/' . $todo->ID, $html);
+        $this->assertStringContainsString('tasks/' . $this->ruth->ID . '/add?Kind=followup', $html);
+        $this->assertLessThan(strpos($html, 'Mutter angerufen'), strpos($html, 'Zeugnis anfordern'), 'tasks above');
     }
 
-    public function testToggleDoneNeedsTokenAndReturnsTheStream(): void
+    public function testToggleTaskNeedsTokenAndReturnsTheStream(): void
     {
-        $todo = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Anrufen']);
+        $todo = $this->task(['Kind' => Task::TODO, 'Text' => 'Anrufen']);
+        $other = TestParticipant::create(['Name' => 'Paul', 'CourseID' => $this->ruth->CourseID]);
+        $other->write();
+        $foreign = Task::create(['RecordClass' => TestParticipant::class, 'RecordID' => $other->ID,
+            'Kind' => Task::TODO, 'Text' => 'Fremd']);
+        $foreign->write();
         SecurityToken::enable();
         try {
             $sub = $this->sub([], 'POST', [], ['ID' => (string) $todo->ID]);
-            $this->assertSame(400, $this->statusOf(fn () => $sub->toggledone($sub->getRequest())));
+            $this->assertSame(400, $this->statusOf(fn () => $sub->toggletask($sub->getRequest())));
             $post = ['SecurityID' => SecurityToken::inst()->getValue()];
+            $sub = $this->sub([], 'POST', $post, ['ID' => (string) $foreign->ID]);
+            $this->assertSame(404, $this->statusOf(fn () => $sub->toggletask($sub->getRequest())), 'other record');
             $sub = $this->sub([], 'POST', $post, ['ID' => (string) $todo->ID]);
-            $html = (string) $sub->toggledone($sub->getRequest())->getBody();
+            $html = (string) $sub->toggletask($sub->getRequest())->getBody();
         } finally {
             SecurityToken::disable();
         }
-        $todo = Comment::get()->byID($todo->ID);
+        $todo = Task::get()->byID($todo->ID);
         $this->assertTrue((bool) $todo->IsDone);
         $this->assertSame($this->olga->ID, (int) $todo->DoneByID);
-        $this->assertStringNotContainsString('Offen (', $html, 'nothing open any more');
+        $this->assertStringContainsString('Keine offenen Aufgaben.', $html);
+    }
+
+    public function testArchivePinAndArchiveSelected(): void
+    {
+        $a = $this->comment(['Text' => 'Alpha']);
+        $b = $this->comment(['Text' => 'Beta']);
+        $c = $this->comment(['Text' => 'Gamma']);
+        SecurityToken::enable();
+        try {
+            $post = ['SecurityID' => SecurityToken::inst()->getValue()];
+            $sub = $this->sub([], 'POST', $post, ['ID' => (string) $a->ID]);
+            $html = (string) $sub->togglearchive($sub->getRequest())->getBody();
+            $this->assertStringNotContainsString('Alpha', $html, 'archived: hidden');
+            $this->assertStringContainsString('1 archivierte einblenden', $html);
+            $sub = $this->sub([], 'POST', $post, ['ID' => (string) $c->ID]);
+            $sub->togglepin($sub->getRequest());
+            $sub = $this->sub([], 'POST', $post + ['ids' => [$b->ID, $c->ID]]);
+            $this->assertStringContainsString(
+                '2 Kommentare archiviert.',
+                (string) $sub->archiveselected($sub->getRequest())->getBody()
+            );
+        } finally {
+            SecurityToken::disable();
+        }
+        $this->assertTrue((bool) Comment::get()->byID($c->ID)?->Important, 'pinned');
+        $this->assertSame([], $this->sub()->Items()->column('ID'));
+        $this->assertSame([$c->ID, $b->ID, $a->ID], $this->sub(['archived' => '1'])->Items()->column('ID'));
+        $html = $this->html(['archived' => '1']);
+        $this->assertStringContainsString('archivierte ausblenden', $html);
+        $this->assertStringContainsString('aria-pressed="true"', $html, 'pin button pressed');
+        $this->assertStringContainsString('data-lucide="undo-2"', $html, 'restore button');
     }
 
     public function testTypesIconsAndFilterChips(): void
@@ -227,101 +286,87 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertSame(0, CommentReference::get()->count(), 'deleted with the comment');
     }
 
-    public function testFollowUpActionTurnsAnEntryIntoAFollowUp(): void
+    public function testAddTaskToAComment(): void
     {
         $memo = $this->comment(['Text' => 'Rückmeldung Bramley']);
-        $sub = $this->sub();
-        $labels = $sub->RowActionsFor($memo)->DropdownActions->column('Label');
-        $this->assertContains('Wiedervorlage', $labels);
-
-        $data = ['ID' => $memo->ID, 'DueDate' => '2026-11-25', 'MemberID' => $this->olga->ID];
-        $sub->doFollowUp($data, $sub->FollowUpForm());
-        $memo = Comment::get()->byID($memo->ID);
-        $this->assertSame(Comment::FOLLOW_UP, $memo->Kind);
-        $this->assertSame('2026-11-25', $memo->DueDate);
-        $this->assertSame($this->olga->ID, (int) $memo->MemberID);
-        $this->assertFalse((bool) $memo->IsDone);
-        $labels = $this->sub()->RowActionsFor($memo)->DropdownActions->column('Label');
-        $this->assertContains('Wiedervorlage', $labels, 'also to change date and member of a follow-up');
-    }
-
-    public function testStreamActionsInTheMenuDoneBoxesAndUsedTypes(): void
-    {
-        $this->assertSame(0, $this->sub()->TypeChips()->count(), 'no comments, no chips');
-        $memo = $this->comment(['Text' => 'Notiz']);
-        $todo = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Erledigt', 'IsDone' => true]);
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Auch erledigt', 'IsDone' => true]);
-
         $actions = $this->sub()->RowActionsFor($memo);
-        $this->assertSame(0, $actions->DirectActions->count(), 'no buttons at the entry');
-        $this->assertSame(['Bearbeiten', 'Wiedervorlage', 'Löschen'], $actions->DropdownActions->column('Label'));
+        $this->assertSame(0, $actions->DirectActions->count(), 'pin and archive are buttons of their own');
+        $labels = $actions->DropdownActions->column('Label');
+        $this->assertSame(['Bearbeiten', 'Aufgabe / Wiedervorlage', 'Löschen'], $labels);
         Config::modify()->set(CommentSubController::class, 'display', 'table');
         $this->assertContains('Anzeigen', array_merge(
             $this->sub()->RowActionsFor($memo)->DirectActions->column('Label'),
             $this->sub()->RowActionsFor($memo)->DropdownActions->column('Label')
         ), 'the table keeps its actions');
         Config::modify()->set(CommentSubController::class, 'display', 'stream');
-
-        // Only types in use: memos → Alle, Memo; with a call also Telefonat
-        $this->assertSame(['Alle', 'Memo'], $this->sub()->TypeChips()->column('Title'));
-        $html = $this->html();
-        $this->assertStringContainsString('2 erledigte einblenden', $html, 'link with the number, below the list');
-        $this->assertGreaterThan(strpos($html, 'fdk-comment-stream'), strpos($html, 'fdk-comment-done-toggle'));
-        $this->comment(['Text' => 'Rückruf', 'TypeID' => $this->phoneType()->ID]);
-        $this->assertSame(['Alle', 'Memo', 'Telefonat'], $this->sub()->TypeChips()->column('Title'));
-
-        $html = $this->html(['done' => '1']);
-        $this->assertStringContainsString('erledigte ausblenden', $html);
-        $this->assertMatchesRegularExpression(
-            '/<input type="checkbox" class="checkbox checkbox-sm" checked\s+'
-                . 'hx-post="[^"]*toggledone\/' . $todo->ID . '[?"]/',
-            $html,
-            'done box at the to-do'
+        $this->assertStringEndsWith(
+            'tasks/' . $this->ruth->ID . '/add?Kind=followup&CommentID=' . $memo->ID,
+            $this->sub()->TaskAddLinkFor((int) $memo->ID)
         );
-        $this->assertStringNotContainsString('toggledone/' . $memo->ID, $html, 'not at a memo');
+
+        $parent = TestParticipantController::create();
+        $request = new HTTPRequest('GET', 'test-participants/tasks/' . $this->ruth->ID . '/add', [
+            'Kind' => 'followup', 'CommentID' => (string) $memo->ID,
+        ]);
+        $request->setSession(new Session([]));
+        $parent->setRequest($request);
+        $tasks = \Atwx\Flow\Controller\TaskSubController::create()->setParentContext($parent, (int) $this->ruth->ID);
+        $tasks->setRequest($request);
+        // The add action loads the model's defaults (kind to-do) first, then the parameters
+        $fields = $tasks->add($request)['Form']->Fields();
+        $this->assertSame('followup', $fields->dataFieldByName('Kind')?->getValue());
+        $this->assertSame($memo->ID, (int) $fields->dataFieldByName('CommentID')?->getValue());
+        $data = ['Kind' => 'followup', 'Text' => '', 'DueDate' => '2026-11-25', 'MemberID' => $this->olga->ID,
+            'CommentID' => $memo->ID];
+        $form = $tasks->EditForm();
+        $form->loadDataFrom($data);
+        $tasks->save($data, $form);
+        $task = Task::get()->find('CommentID', $memo->ID);
+        $this->assertNotNull($task);
+        $this->assertSame(
+            [Task::FOLLOW_UP, '2026-11-25', $this->olga->ID],
+            [$task->Kind, $task->DueDate, (int) $task->MemberID]
+        );
+        $this->assertSame('Rückmeldung Bramley', $task->getDisplayText());
+        $this->assertStringContainsString('Wiedervorlage 25.11.', $this->html(), 'badge at the comment');
     }
 
-    public function testDoneKindsLetMemosBeTickedOff(): void
+    public function testUsedTypesOnlyAsChips(): void
     {
-        $memo = $this->comment(['Text' => 'Notiz']);
-        $this->assertFalse($memo->canBeDone(), 'memos are not done by default');
-        $this->assertStringNotContainsString('toggledone/' . $memo->ID, $this->html());
-
-        Config::modify()->set(Comment::class, 'done_kinds', [Comment::MEMO, Comment::FOLLOW_UP, Comment::TODO]);
-        $this->assertTrue($memo->canBeDone());
-        $this->assertStringContainsString('toggledone/' . $memo->ID, $this->html(), 'done box at the memo');
-
-        $memo->IsDone = true;
-        $memo->write();
-        $html = $this->html();
-        $this->assertStringNotContainsString('Notiz', $html, 'done memo hidden');
-        $this->assertStringContainsString('1 erledigte einblenden', $html);
-        $this->assertStringContainsString('Notiz', $this->html(['done' => '1']), 'shown on click');
+        $this->assertSame(0, $this->sub()->TypeChips()->count(), 'no comments, no chips');
+        $this->comment(['Text' => 'Notiz']);
+        // Only types in use: memos → Alle, Memo; with a call also Telefonat
+        $this->assertSame(['Alle', 'Memo'], $this->sub()->TypeChips()->column('Title'));
+        $this->comment(['Text' => 'Rückruf', 'TypeID' => $this->phoneType()->ID]);
+        $this->assertSame(['Alle', 'Memo', 'Telefonat'], $this->sub()->TypeChips()->column('Title'));
     }
 
     public function testSimpleStreamWithoutFeatures(): void
     {
-        $flags = ['stream_open', 'stream_types', 'stream_references', 'stream_done_toggle', 'stream_followup_action'];
+        $flags = ['stream_tasks', 'stream_types', 'stream_references', 'stream_archive', 'stream_pin'];
         foreach ($flags as $flag) {
             Config::modify()->set(CommentSubController::class, $flag, false);
         }
         TestParticipant::$referenceTargets = [$this->ruth->Course()];
-        $todo = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Offen']);
-        $done = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Erledigt', 'IsDone' => true]);
+        $this->task(['Kind' => Task::TODO, 'Text' => 'Aufgabe']);
+        $open = $this->comment(['Text' => 'Offen']);
+        $archived = $this->comment(['Text' => 'Archiviert', 'IsArchived' => true]);
         $sub = $this->sub();
-        $this->assertEqualsCanonicalizing([$todo->ID, $done->ID], $sub->Items()->column('ID'), 'all in the stream');
+        $this->assertEqualsCanonicalizing([$open->ID, $archived->ID], $sub->Items()->column('ID'), 'all in the stream');
         $html = $this->html();
-        $this->assertStringNotContainsString('Offen (', $html);
-        $this->assertStringNotContainsString('erledigte einblenden', $html);
+        $this->assertStringNotContainsString('fdk-tasks', $html);
+        $this->assertStringNotContainsString('archivierte einblenden', $html);
         $this->assertStringNotContainsString('fdk-comment-filters', $html);
+        $this->assertStringNotContainsString('fdk-comment-pin', $html);
+        $this->assertStringNotContainsString('fdk-comment-archive', $html);
         $this->assertNull($sub->EditForm()->Fields()->dataFieldByName('FlowReferences'));
-        $labels = $sub->RowActionsFor($todo)->DirectActions->column('Label');
-        $this->assertNotContains('Wiedervorlage', $labels);
+        $labels = $sub->RowActionsFor($open)->DropdownActions->column('Label');
+        $this->assertNotContains('Aufgabe / Wiedervorlage', $labels);
     }
 
     public function testAuthorStaysWhenSomeoneElseEdits(): void
     {
-        $comment = $this->comment(['Kind' => Comment::TODO, 'Text' => 'Anrufen', 'DueDate' => '2026-12-01']);
+        $comment = $this->comment(['Text' => 'Anrufen']);
         $this->assertStringContainsString('Olga Ost', $comment->getStreamMeta());
         $this->assertSame('', $comment->getEditedByNote());
 
@@ -336,17 +381,15 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertSame('bearbeitet von Kai Klein', $comment->getEditedByNote());
 
         $this->logInAs($this->olga);
-        $html = $this->html();
-        $this->assertStringContainsString('Olga Ost', $html, 'author in the area "Open"');
-        $this->assertStringContainsString('To-Do · Zurückrufen', $html);
+        $this->assertStringContainsString('bearbeitet von Kai Klein', $this->html());
     }
 
     public function testCountTodoBasket(): void
     {
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Korb']);
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
-        $this->comment(['Kind' => Comment::TODO, 'Text' => 'Korb erledigt', 'IsDone' => true]);
-        $this->comment(['Kind' => Comment::FOLLOW_UP, 'Text' => 'Wiedervorlage ohne Person']);
+        $this->task(['Kind' => Task::TODO, 'Text' => 'Korb']);
+        $this->task(['Kind' => Task::TODO, 'Text' => 'Meins', 'MemberID' => $this->olga->ID]);
+        $this->task(['Kind' => Task::TODO, 'Text' => 'Korb erledigt', 'IsDone' => true]);
+        $this->task(['Kind' => Task::FOLLOW_UP, 'Text' => 'Wiedervorlage ohne Person']);
         $this->assertSame(1, FollowUpController::countTodoBasket());
         $this->assertSame(1, FollowUpController::countTodos());
         $this->logOut();

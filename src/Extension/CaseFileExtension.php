@@ -13,6 +13,7 @@ use Atwx\Flow\Model\CaseMail;
 use Atwx\Flow\Model\ChecklistEntry;
 use Atwx\Flow\Model\CustomField;
 use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\Note;
 use Atwx\Flow\Model\Status;
 use Atwx\Flow\Model\StatusChange;
@@ -323,6 +324,16 @@ class CaseFileExtension extends Extension
                     MailService::singleton()->onStatusChange($owner, $change, $actor?->flowMember());
                 }
             }
+        }
+    }
+
+    /**
+     * Tasks go with the record (no has_many: the record view would count them).
+     */
+    protected function onAfterDelete(): void
+    {
+        foreach (Task::forRecord($this->getOwner()) as $task) {
+            $task->delete();
         }
     }
 

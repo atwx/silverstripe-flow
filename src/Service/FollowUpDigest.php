@@ -3,7 +3,7 @@
 namespace Atwx\Flow\Service;
 
 use Atwx\Flow\Controller\FollowUpController;
-use Atwx\Flow\Model\Comment;
+use Atwx\Flow\Model\Task;
 use Psr\Log\LoggerInterface;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Email\Email;
@@ -29,16 +29,16 @@ class FollowUpDigest
     /**
      * Due follow-ups by member ID.
      *
-     * @return array<int, array{member: Member, followUps: array<int, Comment>}>
+     * @return array<int, array{member: Member, followUps: array<int, Task>}>
      */
     public function due(?string $today = null): array
     {
         $today = $today ?? date('Y-m-d');
         $result = [];
-        $open = Comment::get()
+        $open = Task::get()
             ->filter([
                 'IsDone' => false,
-                'Kind' => Comment::TASK_KINDS,
+                'Kind' => Task::DUE_KINDS,
                 'DueDate:LessThanOrEqual' => $today,
                 'MemberID:GreaterThan' => 0,
             ])
@@ -107,7 +107,7 @@ class FollowUpDigest
     }
 
     /**
-     * @param array<int, Comment> $followUps
+     * @param array<int, Task> $followUps
      */
     public function email(Member $member, array $followUps, string $today): Email
     {
@@ -117,8 +117,9 @@ class FollowUpDigest
             $record = $followUp->Record();
             $date = $followUp->getDueLabel();
             $overdue = $followUp->DueDate < $today ? ' (' . _t(self::class . '.OVERDUE', 'overdue') . ')' : '';
-            $kind = $followUp->Kind === Comment::TODO ? $followUp->getKindLabel() . ': ' : '';
-            $text = sprintf('%s%s: %s – %s%s', $date, $overdue, $record->getTitle(), $kind, $followUp->Text);
+            $kind = $followUp->Kind === Task::TODO ? $followUp->getKindLabel() . ': ' : '';
+            $title = $record->getTitle();
+            $text = sprintf('%s%s: %s – %s%s', $date, $overdue, $title, $kind, $followUp->getDisplayText());
             $url = $this->caseUrl($followUp);
             $lines[] = '- ' . $text . ($url ? "\n  " . $url : '');
             $html = htmlspecialchars($text, ENT_QUOTES);
@@ -157,12 +158,12 @@ class FollowUpDigest
      * Same rule as the list of follow-ups: the member may view the list of the
      * case controller (or the case file itself when there is no controller).
      */
-    private function mayView(Comment $followUp, Member $member): bool
+    private function mayView(Task $followUp, Member $member): bool
     {
         return $followUp->canView($member);
     }
 
-    private function caseUrl(Comment $followUp): ?string
+    private function caseUrl(Task $followUp): ?string
     {
         $link = FollowUpController::recordLink($followUp->Record());
         return $link ? Director::absoluteURL($link) : null;
