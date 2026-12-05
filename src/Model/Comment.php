@@ -119,6 +119,16 @@ class Comment extends DataObject
     private static string $default_sort = 'IsDone ASC, DueDate ASC, ID ASC';
 
     /**
+     * Kinds that get a box "done" in the stream. Add memo (and appointment)
+     * to let plain comments be ticked off too; done entries are then hidden
+     * below the list like done tasks (stream_done_toggle).
+     *
+     * @config
+     * @var string[]
+     */
+    private static array $done_kinds = [self::FOLLOW_UP, self::TODO];
+
+    /**
      * @return array<string, string>
      */
     public static function kindOptions(): array
@@ -313,11 +323,12 @@ class Comment extends DataObject
     }
 
     /**
-     * Follow-ups and to-dos can be ticked off in the stream.
+     * Entries of the kinds in config done_kinds (default: follow-ups and
+     * to-dos) can be ticked off in the stream.
      */
     public function canBeDone(): bool
     {
-        return in_array((string) $this->Kind, [self::FOLLOW_UP, self::TODO], true);
+        return in_array((string) ($this->Kind ?: self::MEMO), (array) static::config()->get('done_kinds'), true);
     }
 
     /**
