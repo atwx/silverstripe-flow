@@ -571,6 +571,14 @@ Atwx\Flow\Controller\CommentSubController:
   (POST `comments/<record>/toggledone/<id>` with security token). Follow-ups
   and to-dos in the stream (e.g. done ones, or all without `stream_open`) have
   a box "erledigt" at the entry as well.
+- **Done kinds:** which kinds get the box "erledigt" is set on the comment,
+  default follow-ups and to-dos. With memos, plain comments can be ticked off
+  too and are then hidden below the list like done tasks:
+
+  ```yaml
+  Atwx\Flow\Model\Comment:
+    done_kinds: [memo, followup, todo]
+  ```
 - **Actions:** in the stream all actions of an entry are in its menu "⋯":
   edit, "Wiedervorlage" (also to change date and member of a follow-up) and
   delete (with a question). There is no "View": the entry is shown in full.

@@ -281,6 +281,24 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertStringNotContainsString('toggledone/' . $memo->ID, $html, 'not at a memo');
     }
 
+    public function testDoneKindsLetMemosBeTickedOff(): void
+    {
+        $memo = $this->comment(['Text' => 'Notiz']);
+        $this->assertFalse($memo->canBeDone(), 'memos are not done by default');
+        $this->assertStringNotContainsString('toggledone/' . $memo->ID, $this->html());
+
+        Config::modify()->set(Comment::class, 'done_kinds', [Comment::MEMO, Comment::FOLLOW_UP, Comment::TODO]);
+        $this->assertTrue($memo->canBeDone());
+        $this->assertStringContainsString('toggledone/' . $memo->ID, $this->html(), 'done box at the memo');
+
+        $memo->IsDone = true;
+        $memo->write();
+        $html = $this->html();
+        $this->assertStringNotContainsString('Notiz', $html, 'done memo hidden');
+        $this->assertStringContainsString('1 erledigte einblenden', $html);
+        $this->assertStringContainsString('Notiz', $this->html(['done' => '1']), 'shown on click');
+    }
+
     public function testSimpleStreamWithoutFeatures(): void
     {
         $flags = ['stream_open', 'stream_types', 'stream_references', 'stream_done_toggle', 'stream_followup_action'];
