@@ -7,6 +7,7 @@ use Atwx\Flow\Model\FlowRole;
 use Atwx\Flow\Model\Task;
 use Atwx\Flow\Model\Workflow;
 use Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskSubController;
+use Atwx\SilverstripeFrontdeskKit\Forms\RecordFieldNames;
 use Atwx\SilverstripeFrontdeskKit\Table\ColumnCollection;
 use SilverStripe\Control\Director;
 use SilverStripe\Forms\DropdownField;
@@ -80,6 +81,22 @@ class TaskSubController extends FrontdeskSubController
         }
         $comment = Comment::forRecord($record)->byID($id);
         return $comment instanceof Comment ? $comment : null;
+    }
+
+    /**
+     * Relations the form sets itself are not scaffolded: a dropdown of all
+     * comments of the site (Comment) would be loaded first and run out of memory
+     * with many comments. Here and not in the model's fdk_hidden_fields, where a
+     * project's extension with its own list (e.g. [LegacyID]) replaces the entries.
+     *
+     * @return array<int, string>
+     */
+    protected function hiddenFields(DataObject $record): array
+    {
+        return array_values(array_unique(array_merge(
+            parent::hiddenFields($record),
+            RecordFieldNames::withRelationNames(['Comment', 'Rule', 'CreatedBy', 'LastEditedBy', 'DoneBy', 'DoneAt'])
+        )));
     }
 
     protected function formFields(FieldList $fields): FieldList
