@@ -23,7 +23,7 @@ use SilverStripe\Security\Security;
 
 /**
  * To-dos, follow-ups and appointments of a record: add (also for a comment,
- * ?comment=<ID>, and of a kind, ?kind=followup), edit, delete. The comment stream shows them in
+ * ?CommentID=<ID>, and of a kind, ?Kind=followup), edit, delete. The comment stream shows them in
  * its task area; this controller has the forms. Reached at
  * <segment>/tasks/<record ID>, next to <segment>/comments/<record ID>.
  */
@@ -69,12 +69,12 @@ class TaskSubController extends FrontdeskSubController
     }
 
     /**
-     * The comment a new task is added to (?comment=<ID>, one of the record's).
+     * The comment a new task is added to (?CommentID=<ID>, one of the record's).
      */
     protected function chosenComment(): ?Comment
     {
         $record = $this->taskRecord();
-        $id = (int) ($this->getRequest()->requestVar('CommentID') ?: $this->getRequest()->getVar('comment'));
+        $id = (int) $this->getRequest()->requestVar('CommentID');
         if (!$record || !$id) {
             return null;
         }
@@ -94,7 +94,8 @@ class TaskSubController extends FrontdeskSubController
             'CommentID', 'Comment',
         ]);
         $labels = Task::singleton()->fieldLabels();
-        $kind = (string) $this->getRequest()->getVar('kind');
+        // The form loads the record's defaults first, then the GET parameters: ?Kind= wins
+        $kind = (string) $this->getRequest()->getVar('Kind');
         $fields->replaceField('Kind', DropdownField::create('Kind', $labels['Kind'], Task::kindOptions())
             ->setValue(in_array($kind, Task::KINDS, true) ? $kind : Task::TODO));
         $current = $this->currentRecordID() ? Task::get()->byID($this->currentRecordID()) : null;

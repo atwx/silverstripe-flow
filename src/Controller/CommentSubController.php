@@ -271,7 +271,7 @@ class CommentSubController extends FrontdeskSubController
                 'Kind' => $kind,
                 'Title' => $title,
                 'Icon' => $icons[$kind],
-                'Link' => $this->taskLink('add') . '?kind=' . $kind,
+                'Link' => $this->taskLink('add') . '?Kind=' . $kind,
             ]));
         }
         return $links;
@@ -312,7 +312,7 @@ class CommentSubController extends FrontdeskSubController
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
     public function TaskAddLinkFor(int $commentID): string
     {
-        return $this->taskLink('add') . '?kind=' . Task::FOLLOW_UP . '&comment=' . $commentID;
+        return $this->taskLink('add') . '?Kind=' . Task::FOLLOW_UP . '&CommentID=' . $commentID;
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method

@@ -166,7 +166,7 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertStringContainsString('28.11. 10:00', $html);
         $this->assertStringContainsString('1 erledigte einblenden', $html);
         $this->assertStringContainsString('comments/' . $this->ruth->ID . '/toggletask/' . $todo->ID, $html);
-        $this->assertStringContainsString('tasks/' . $this->ruth->ID . '/add?kind=followup', $html);
+        $this->assertStringContainsString('tasks/' . $this->ruth->ID . '/add?Kind=followup', $html);
         $this->assertLessThan(strpos($html, 'Mutter angerufen'), strpos($html, 'Zeugnis anfordern'), 'tasks above');
     }
 
@@ -300,19 +300,20 @@ class CommentStreamFeaturesTest extends SapphireTest
         ), 'the table keeps its actions');
         Config::modify()->set(CommentSubController::class, 'display', 'stream');
         $this->assertStringEndsWith(
-            'tasks/' . $this->ruth->ID . '/add?kind=followup&comment=' . $memo->ID,
+            'tasks/' . $this->ruth->ID . '/add?Kind=followup&CommentID=' . $memo->ID,
             $this->sub()->TaskAddLinkFor((int) $memo->ID)
         );
 
         $parent = TestParticipantController::create();
         $request = new HTTPRequest('GET', 'test-participants/tasks/' . $this->ruth->ID . '/add', [
-            'kind' => 'followup', 'comment' => (string) $memo->ID,
+            'Kind' => 'followup', 'CommentID' => (string) $memo->ID,
         ]);
         $request->setSession(new Session([]));
         $parent->setRequest($request);
         $tasks = \Atwx\Flow\Controller\TaskSubController::create()->setParentContext($parent, (int) $this->ruth->ID);
         $tasks->setRequest($request);
-        $fields = $tasks->EditForm()->Fields();
+        // The add action loads the model's defaults (kind to-do) first, then the parameters
+        $fields = $tasks->add($request)['Form']->Fields();
         $this->assertSame('followup', $fields->dataFieldByName('Kind')?->getValue());
         $this->assertSame($memo->ID, (int) $fields->dataFieldByName('CommentID')?->getValue());
         $data = ['Kind' => 'followup', 'Text' => '', 'DueDate' => '2026-11-25', 'MemberID' => $this->olga->ID,

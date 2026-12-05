@@ -581,7 +581,7 @@ Atwx\Flow\Controller\CommentSubController:
   each with date, text, the initials of the member responsible and buttons to
   tick it off (POST `comments/<record>/toggletask/<id>` with security token)
   and to edit it. Buttons "+ To-Do", "+ Wiedervorlage", "+ Termin" add one
-  (`tasks/<record>/add?kind=…`); "N erledigte einblenden" shows the done
+  (`tasks/<record>/add?Kind=…`); "N erledigte einblenden" shows the done
   ones. A task of a comment is marked with a speech bubble; the comment shows
   its tasks as labels ("Wiedervorlage 25.11. · OO").
 - **Buttons at a comment:** pin (marks it important) and archive, on the
