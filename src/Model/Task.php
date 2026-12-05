@@ -76,15 +76,6 @@ class Task extends DataObject
         'Kind' => self::TODO,
     ];
 
-    /**
-     * Not scaffolded in the frontdesk forms: a dropdown of all comments of the
-     * site would be loaded first (out of memory with many comments); the task
-     * form sets the comment itself.
-     *
-     * @var array<int, string>
-     */
-    private static array $fdk_hidden_fields = ['Comment'];
-
     private static array $has_one = [
         'Record' => DataObject::class,
         'Comment' => Comment::class,
