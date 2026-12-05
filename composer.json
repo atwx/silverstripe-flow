@@ -22,7 +22,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "atwx/silverstripe-frontdesk-kit": "0.3.x-dev"
+                    "atwx/silverstripe-frontdesk-kit": "0.4.x-dev"
                 }
             }
         },
@@ -33,7 +33,7 @@
     ],
     "require": {
         "php": "^8.4",
-        "atwx/silverstripe-frontdesk-kit": "^0.2 || ^0.3",
+        "atwx/silverstripe-frontdesk-kit": "^0.2 || ^0.3 || ^0.4",
         "silverstripe/admin": "^3",
         "silverstripe/framework": "^6",
         "symfony/yaml": "^7.3"
