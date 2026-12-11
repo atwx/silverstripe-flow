@@ -51,6 +51,15 @@ class Comment extends DataObject
      */
     private static int $max_length = 2000;
 
+    /**
+     * Codes of comment types shown without a label anywhere (stream, follow-up
+     * pages, timeline), e.g. the plain default type "memo".
+     *
+     * @config
+     * @var list<string>
+     */
+    private static array $unlabelled_types = [];
+
     private static string $table_name = 'Flow_Comment';
 
     private static array $db = [
@@ -175,9 +184,9 @@ class Comment extends DataObject
     public function getStreamMeta(): string
     {
         $parts = [$this->getStreamMetaWithoutType()];
-        $type = $this->Type();
-        if ($type->exists()) {
-            $parts[] = $type->getLabel();
+        $type = $this->getTypeLabel();
+        if ($type !== '') {
+            $parts[] = $type;
         }
         return implode(' // ', $parts);
     }
@@ -201,10 +210,16 @@ class Comment extends DataObject
         return $type instanceof CommentType ? (string) $type->Icon : '';
     }
 
+    /**
+     * Label of the comment's type, "" without one or for an unlabelled type.
+     */
     public function getTypeLabel(): string
     {
         $type = $this->Type();
-        return $type->exists() ? (string) $type->getLabel() : '';
+        if (!$type->exists() || in_array((string) $type->Code, (array) static::config()->get('unlabelled_types'), true)) {
+            return '';
+        }
+        return (string) $type->getLabel();
     }
 
     /**
