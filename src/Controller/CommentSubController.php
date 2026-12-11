@@ -345,6 +345,33 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
+     * Request variables the links of the stream keep (filters); subclasses add their own.
+     *
+     * @return list<string>
+     */
+    protected function streamVarKeys(): array
+    {
+        return array_keys(array_filter([
+            'type' => $this->streamFeature('stream_types'),
+            'ref' => $this->streamFeature('stream_references'),
+            'archived' => $this->streamFeature('stream_archive'),
+            'tasksdone' => $this->streamFeature('stream_tasks'),
+        ]));
+    }
+
+    /**
+     * Chips before the type chips that narrow the stream, e.g. to a part of the record
+     * (Title, Link, Active); none by default, for subclasses.
+     *
+     * @return ArrayList<ArrayData>
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function StreamScopes(): ArrayList
+    {
+        return ArrayList::create();
+    }
+
+    /**
      * Link to the stream with the current filters, changed by $change (null
      * removes a parameter).
      *
@@ -352,12 +379,7 @@ class CommentSubController extends FrontdeskSubController
      */
     public function streamLink(array $change = [], ?string $action = null): string
     {
-        $keep = array_keys(array_filter([
-            'type' => $this->streamFeature('stream_types'),
-            'ref' => $this->streamFeature('stream_references'),
-            'archived' => $this->streamFeature('stream_archive'),
-            'tasksdone' => $this->streamFeature('stream_tasks'),
-        ]));
+        $keep = $this->streamVarKeys();
         $vars = array_intersect_key($this->getRequest()->getVars(), array_flip($keep));
         foreach ($change as $key => $value) {
             if ($value === null || $value === '') {
