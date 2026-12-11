@@ -348,7 +348,8 @@ class CommentSubController extends FrontdeskSubController
     }
 
     /**
-     * Filter chips: "All" and the active comment types.
+     * Filter chips: "All" and the active comment types; none when the comments use only
+     * one type (nothing to filter), unless a type is chosen (the way back to "All").
      *
      * @return ArrayList<ArrayData>
      */
@@ -381,7 +382,7 @@ class CommentSubController extends FrontdeskSubController
                 'Active' => $chosen,
             ]));
         }
-        return $chips->count() > 1 ? $chips : ArrayList::create();
+        return $chips->count() > 2 || $current !== '' ? $chips : ArrayList::create();
     }
 
     /**

@@ -342,8 +342,9 @@ class CommentStreamFeaturesTest extends SapphireTest
     {
         $this->assertSame(0, $this->sub()->TypeChips()->count(), 'no comments, no chips');
         $this->comment(['Text' => 'Notiz']);
-        // Only types in use: memos → Alle, Memo; with a call also Telefonat
-        $this->assertSame(['Alle', 'Memo'], $this->sub()->TypeChips()->column('Title'));
+        // Only memos: nothing to filter, no chips
+        $this->assertSame(0, $this->sub()->TypeChips()->count(), 'one type, no chips');
+        // Only types in use: with a call Alle, Memo, Telefonat
         $this->comment(['Text' => 'Rückruf', 'TypeID' => $this->phoneType()->ID]);
         $this->assertSame(['Alle', 'Memo', 'Telefonat'], $this->sub()->TypeChips()->column('Title'));
     }
