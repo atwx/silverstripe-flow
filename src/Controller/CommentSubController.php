@@ -155,6 +155,29 @@ class CommentSubController extends FrontdeskSubController
         return $this->streamFeature('stream_types');
     }
 
+    /**
+     * Type label on each comment: only when the comments of the record use more than
+     * one type (with only memos the label says nothing).
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function ShowTypeLabels(): bool
+    {
+        return $this->ShowTypes() && count($this->usedTypeIDs()) > 1;
+    }
+
+    /**
+     * IDs of the comment types the comments of the record use.
+     *
+     * @return list<int>
+     */
+    private function usedTypeIDs(): array
+    {
+        $record = $this->commentRecord();
+        return $record
+            ? array_values(array_filter(array_map('intval', Comment::forRecord($record)->columnUnique('TypeID'))))
+            : [];
+    }
+
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
     public function ShowReferences(): bool
     {
@@ -368,8 +391,7 @@ class CommentSubController extends FrontdeskSubController
             'Active' => $current === '',
         ]));
         // Only types the comments of this record use (and the chosen one)
-        $record = $this->commentRecord();
-        $used = $record ? array_map('intval', Comment::forRecord($record)->columnUnique('TypeID')) : [];
+        $used = $this->usedTypeIDs();
         foreach (Catalogs::singleton()->all(Comment::TYPE_CATALOG) as $entry) {
             $chosen = $current === (string) $entry->Code;
             if (!$chosen && !in_array((int) $entry->ID, $used, true)) {
