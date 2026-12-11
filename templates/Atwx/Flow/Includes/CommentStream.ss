@@ -87,8 +87,12 @@
 </div>
 <% if $Message %><div role="status" class="alert alert-success mb-2">$Message</div><% end_if %>
 
-<% if $Top.TypeChips || $Top.ReferenceFilter %>
+<% if $Top.StreamScopes || $Top.TypeChips || $Top.ReferenceFilter %>
 <div class="fdk-comment-filters flex flex-wrap items-center gap-2 mb-3">
+    <% loop $Top.StreamScopes %>
+    <a href="$Link" hx-get="$Link" hx-target="$Top.HtmxTarget" hx-swap="innerHTML"
+       class="fdk-stream-scope btn btn-sm rounded-full<% if $Active %> btn-neutral<% else %> btn-ghost bg-base-200<% end_if %>"<% if $Active %> aria-current="true"<% end_if %>>$Title</a>
+    <% end_loop %>
     <% loop $Top.TypeChips %>
     <a href="$Link" hx-get="$Link" hx-target="$Top.HtmxTarget" hx-swap="innerHTML"
        class="btn btn-sm rounded-full<% if $Active %> btn-neutral<% else %> btn-ghost bg-base-200<% end_if %>"<% if $Active %> aria-current="true"<% end_if %>><% if $Icon %><i data-lucide="$Icon" class="size-4" aria-hidden="true"></i><% end_if %>$Title</a>

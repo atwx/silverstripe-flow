@@ -585,6 +585,10 @@ Atwx\Flow\Model\Comment:
   unlabelled_types: ['memo']
 ```
 
+A subclass can narrow the stream further: `StreamScopes()` returns chips shown
+before the type chips (Title, Link, Active), and `streamVarKeys()` names the
+request variables the stream's links keep.
+
 - **Tasks:** above the comments, one group per kind (*To-Dos*,
   *Wiedervorlagen*, *Termine*; only kinds with tasks), earliest date first,
   each with date, text, the initials of the member responsible and buttons to

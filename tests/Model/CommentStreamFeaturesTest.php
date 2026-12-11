@@ -359,6 +359,13 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertTrue($this->sub()->ShowTypeLabels(), 'two types, labels');
     }
 
+    public function testNoScopesByDefault(): void
+    {
+        $this->comment(['Text' => 'Notiz']);
+        $this->assertSame(0, $this->sub()->StreamScopes()->count());
+        $this->assertStringNotContainsString('fdk-stream-scope', $this->html());
+    }
+
     public function testSimpleStreamWithoutFeatures(): void
     {
         $flags = ['stream_tasks', 'stream_types', 'stream_references', 'stream_archive', 'stream_pin'];
