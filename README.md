@@ -576,6 +576,15 @@ Atwx\Flow\Controller\CommentSubController:
   stream_pin: true         # button "Anpinnen (wichtig)" at each entry, menu entry "Aufgabe / Wiedervorlage"
 ```
 
+The type label and the filter chips only show when the comments of a record use
+more than one type. Types that never need a label, such as the plain default
+type, can be shown without one everywhere (stream, follow-up pages, timeline):
+
+```yaml
+Atwx\Flow\Model\Comment:
+  unlabelled_types: ['memo']
+```
+
 - **Tasks:** above the comments, one group per kind (*To-Dos*,
   *Wiedervorlagen*, *Termine*; only kinds with tasks), earliest date first,
   each with date, text, the initials of the member responsible and buttons to

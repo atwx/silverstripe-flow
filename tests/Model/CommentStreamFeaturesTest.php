@@ -234,6 +234,14 @@ class CommentStreamFeaturesTest extends SapphireTest
         $this->assertSame('phone', $phone->getTypeIcon());
         $this->assertSame('Telefonat', $phone->getTypeLabel());
         $this->assertSame('Memo', $memo->getTypeLabel(), 'default type');
+        $memoType = $memo->Type();
+        $this->assertTrue($memoType->exists());
+        Config::modify()->set(Comment::class, 'unlabelled_types', [(string) $memoType->Code]);
+        $this->assertSame('', $memo->getTypeLabel(), 'unlabelled type');
+        $this->assertStringNotContainsString('Memo', $memo->getStreamMeta());
+        $this->assertSame('Notiz', $memo->getSummary());
+        $this->assertSame('Telefonat', $phone->getTypeLabel(), 'other types keep their label');
+        Config::modify()->set(Comment::class, 'unlabelled_types', []);
 
         $html = $this->html();
         $this->assertStringContainsString('<i data-lucide="phone"', $html);
