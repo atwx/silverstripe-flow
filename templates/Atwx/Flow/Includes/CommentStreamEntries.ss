@@ -11,7 +11,7 @@
                    aria-label="<%t Atwx\SilverstripeFrontdeskKit\Controller\FrontdeskController.LABEL_SELECT_RECORD 'Select record' %> $ID">
             <% end_if %>
             <div class="flex-1 min-w-0">
-                <% if $Top.ShowTypes && $Record.TypeLabel %>
+                <% if $Top.ShowTypeLabels && $Record.TypeLabel %>
                 <span class="fdk-comment-type badge badge-sm badge-ghost gap-1 mb-1"><% if $Record.TypeIcon %><i data-lucide="$Record.TypeIcon" class="size-3" aria-hidden="true"></i><% end_if %>$Record.TypeLabel</span>
                 <% end_if %>
                 <p class="text-xs text-base-content/60"><% if $Record.IsArchived %><span class="badge badge-xs badge-ghost me-1"><%t Atwx\Flow\Model\Comment.ARCHIVED 'archived' %></span><% end_if %><% if $Top.ShowTypes %>$Record.StreamMetaWithoutType<% else %>$Record.StreamMeta<% end_if %><% if $Record.EditedByNote %> <span class="italic">· $Record.EditedByNote</span><% end_if %></p>
