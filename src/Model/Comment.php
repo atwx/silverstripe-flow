@@ -216,7 +216,8 @@ class Comment extends DataObject
     public function getTypeLabel(): string
     {
         $type = $this->Type();
-        if (!$type->exists() || in_array((string) $type->Code, (array) static::config()->get('unlabelled_types'), true)) {
+        $unlabelled = (array) static::config()->get('unlabelled_types');
+        if (!$type->exists() || in_array((string) $type->Code, $unlabelled, true)) {
             return '';
         }
         return (string) $type->getLabel();
