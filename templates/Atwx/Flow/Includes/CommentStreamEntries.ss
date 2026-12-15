@@ -1,7 +1,8 @@
 <%-- Comments as a stream: type, meta line, text, references, tasks of the comment;
      pinned ones highlighted. $BulkForm: id of the form the checkboxes belong to (empty:
      no checkboxes). $WithButtons: buttons to pin and archive (CommentSubController).
-     $WithRecordLink: link to the record (work list). --%>
+     $WithRecordLink: link to the record (work list). $Top.ShowRecordTitles: the title of
+     the entry's record in front of the meta line (a stream over several records). --%>
 <div class="fdk-comment-stream flex flex-col gap-2">
     <% loop $Top.ItemRows %>
     <article id="fdk-row-$ID" class="fdk-comment card card-sm bg-base-100 shadow-sm<% if $Record.StreamHighlight %> fdk-comment-highlight border-l-4 border-primary<% end_if %><% if $Record.IsArchived %> opacity-70<% end_if %>">
@@ -14,7 +15,7 @@
                 <% if $Top.ShowTypeLabels && $Record.TypeLabel %>
                 <span class="fdk-comment-type badge badge-sm badge-ghost gap-1 mb-1"><% if $Record.TypeIcon %><i data-lucide="$Record.TypeIcon" class="size-3" aria-hidden="true"></i><% end_if %>$Record.TypeLabel</span>
                 <% end_if %>
-                <p class="text-xs text-base-content/60"><% if $Record.IsArchived %><span class="badge badge-xs badge-ghost me-1"><%t Atwx\Flow\Model\Comment.ARCHIVED 'archived' %></span><% end_if %><% if $Top.ShowTypes %>$Record.StreamMetaWithoutType<% else %>$Record.StreamMeta<% end_if %><% if $Record.EditedByNote %> <span class="italic">· $Record.EditedByNote</span><% end_if %></p>
+                <p class="text-xs text-base-content/60"><% if $Top.ShowRecordTitles && $Record.RecordTitle %><span class="fdk-comment-record font-semibold text-base-content">$Record.RecordTitle</span> · <% end_if %><% if $Record.IsArchived %><span class="badge badge-xs badge-ghost me-1"><%t Atwx\Flow\Model\Comment.ARCHIVED 'archived' %></span><% end_if %><% if $Top.ShowTypes %>$Record.StreamMetaWithoutType<% else %>$Record.StreamMeta<% end_if %><% if $Record.EditedByNote %> <span class="italic">· $Record.EditedByNote</span><% end_if %></p>
                 <p class="whitespace-normal break-words">$Record.TextHtml</p>
                 <% if $Top.ShowReferences && $Record.ReferenceTitles %>
                 <p class="fdk-comment-references flex flex-wrap gap-1 mt-1"><% loop $Record.ReferenceTitles %><span class="badge badge-sm badge-outline">$Title</span><% end_loop %></p>
