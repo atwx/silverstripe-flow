@@ -178,6 +178,16 @@ class CommentSubController extends FrontdeskSubController
             : [];
     }
 
+    /**
+     * Title of each comment's record in front of its meta line: off here, for
+     * subclasses whose stream shows the comments of several records.
+     */
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
+    public function ShowRecordTitles(): bool
+    {
+        return false;
+    }
+
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- template method
     public function ShowReferences(): bool
     {
