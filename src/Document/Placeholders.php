@@ -41,6 +41,7 @@ use SilverStripe\Security\Member;
  * - {{Block.<Code>}}: a text block (TextBlock), inserted as HTML; it may
  *   contain placeholders
  * - {{FreeText}}: the free text of the document dialog (line breaks kept)
+ * - {{#FreeText}} … {{/FreeText}}: only with a free text, e.g. for its heading
  * - {{Signer.Name}}, {{Signer.Email}}: the member signing the document
  *
  * - {{Item.Field}}, {{Item.Relation.Field}}: the sub-list entry of a mail per
@@ -119,6 +120,10 @@ class Placeholders
     ): string {
         if ($relation === 'SelectedBlocks') {
             return $this->repeatBlocks($block, $case, $me, $html, $context);
+        }
+        if ($relation === 'FreeText') {
+            // Its placeholders are filled with those of the whole text
+            return trim((string) ($context['FreeText'] ?? '')) !== '' ? $block : '';
         }
         if ($relation === 'Selected') {
             $list = $context['Selected'] ?? [];

@@ -146,6 +146,16 @@ class LetterTest extends SapphireTest
         $this->assertSame('Ben', $filtered);
     }
 
+    public function testFreeTextSectionOnlyWithFreeText(): void
+    {
+        $text = 'A{{#FreeText}}<h2>Wichtig</h2><p>{{FreeText}}</p>{{/FreeText}}B';
+        $replace = fn (array $context) => Placeholders::singleton()
+            ->replace($text, $this->course, null, true, null, $context);
+        $this->assertSame('AB', $replace([]));
+        $this->assertSame('AB', $replace(['FreeText' => "  \n"]));
+        $this->assertSame('A<h2>Wichtig</h2><p>1 &lt; 2</p>B', $replace(['FreeText' => '1 < 2']));
+    }
+
     /**
      * @param array<string, mixed> $get
      * @param array<string, mixed> $post
