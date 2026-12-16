@@ -374,7 +374,9 @@ is used, its code cannot be changed and it cannot be deleted.
 **Dialog "Create document":** the record action *Create document* (members
 who may edit and have a role in the workflow) opens a form with:
 - the entries of the `select` relation (all chosen at first), as `{{#Selected}}`,
-- the free text (with `free_text`) as `{{FreeText}}`, line breaks kept,
+- the free text (with `free_text`) as `{{FreeText}}`, line breaks kept; a block
+  `{{#FreeText}}<h2>Please note</h2><p>{{FreeText}}</p>{{/FreeText}}` appears
+  only when there is one,
 - the signer (`{{Signer.Name}}`, `{{Signer.Email}}`): candidates of the
   workflow's responsibilities, preset with the member of `signer`, else the
   current member,
