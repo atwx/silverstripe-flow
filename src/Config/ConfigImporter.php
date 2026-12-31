@@ -189,8 +189,28 @@ class ConfigImporter
      */
     private function importTransition(Workflow $workflow, array $definition, string $path, int $index): void
     {
-        $from = $this->status($workflow, $this->string($definition, 'from', $path), $path);
         $to = $this->status($workflow, $this->string($definition, 'to', $path), $path);
+        $code = $this->string($definition, 'from', $path);
+        // "*": from every other status
+        $sources = $code === '*'
+            ? Status::get()->filter('WorkflowID', $workflow->ID)->exclude('ID', $to->ID)->toArray()
+            : [$this->status($workflow, $code, $path)];
+        foreach ($sources as $from) {
+            $this->saveTransition($workflow, $from, $to, $definition, $path, $index);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $definition
+     */
+    private function saveTransition(
+        Workflow $workflow,
+        Status $from,
+        Status $to,
+        array $definition,
+        string $path,
+        int $index
+    ): void {
         $path .= " ({$from->Code} → {$to->Code})";
 
         $transition = Transition::get()->filter(['FromID' => $from->ID, 'ToID' => $to->ID])->first()

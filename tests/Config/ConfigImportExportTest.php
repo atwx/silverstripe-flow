@@ -94,6 +94,27 @@ class ConfigImportExportTest extends SapphireTest
         $this->assertSame(4, Transition::get()->count());
     }
 
+    public function testTransitionFromEveryStatus(): void
+    {
+        $data = [
+            'code' => 'open',
+            'title' => 'Open',
+            'class' => TestCourse::class,
+            'phases' => [['code' => 'all', 'title' => 'All']],
+            'statuses' => array_map(
+                fn (string $code) => ['code' => $code, 'title' => $code, 'phase' => 'all'],
+                ['a', 'b', 'c']
+            ),
+            'transitions' => [['from' => '*', 'to' => 'b', 'title' => 'To b']],
+        ];
+        ConfigImporter::create()->import(['workflows' => [$data]]);
+        $sources = array_map(
+            fn (Transition $transition) => $transition->From()->Code,
+            Transition::get()->filter('Title', 'To b')->toArray()
+        );
+        $this->assertEqualsCanonicalizing(['a', 'c'], $sources);
+    }
+
     public function testExistingGroupIsReused(): void
     {
         $group = Group::create(['Title' => 'Orga-Team', 'Code' => 'organisers']);

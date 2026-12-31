@@ -193,6 +193,9 @@ workflows:
         roles: [organisers]
 ```
 
+`from: '*'` allows the change from every other status (a project where any status
+may follow any other needs one entry per target status).
+
 The export writes the same canonical format, so an exported file can be imported
 again unchanged.
 
