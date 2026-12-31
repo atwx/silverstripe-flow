@@ -108,10 +108,8 @@ class ConfigImportExportTest extends SapphireTest
             'transitions' => [['from' => '*', 'to' => 'b', 'title' => 'To b']],
         ];
         ConfigImporter::create()->import(['workflows' => [$data]]);
-        $sources = array_map(
-            fn (Transition $transition) => $transition->From()->Code,
-            Transition::get()->filter('Title', 'To b')->toArray()
-        );
+        $fromIDs = Transition::get()->filter('Title', 'To b')->column('FromID');
+        $sources = Status::get()->filter('ID', $fromIDs)->column('Code');
         $this->assertEqualsCanonicalizing(['a', 'c'], $sources);
     }
 
