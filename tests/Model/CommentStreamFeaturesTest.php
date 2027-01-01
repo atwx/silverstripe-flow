@@ -22,6 +22,7 @@ use SilverStripe\Core\Config\Config;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\i18n\i18n;
 use SilverStripe\ORM\DataObject;
+use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Group;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Permission;
@@ -72,6 +73,7 @@ class CommentStreamFeaturesTest extends SapphireTest
     protected function tearDown(): void
     {
         TestParticipant::$referenceTargets = [];
+        DBDatetime::clear_mock_now();
         parent::tearDown();
     }
 
@@ -143,6 +145,8 @@ class CommentStreamFeaturesTest extends SapphireTest
 
     public function testTaskAreaByKindAndDoneTasks(): void
     {
+        // The due dates are shown without a year while they are in the current year
+        DBDatetime::set_mock_now('2026-11-15 09:00:00');
         $todo = $this->task(['Kind' => Task::TODO, 'Text' => 'Zeugnis anfordern', 'DueDate' => '2026-11-20',
             'MemberID' => $this->olga->ID]);
         $appointment = $this->task(['Kind' => Task::APPOINTMENT, 'Text' => 'Interview', 'DueDate' => '2026-11-28',
