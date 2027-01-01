@@ -6,6 +6,7 @@ use SilverStripe\Core\Validation\ValidationResult;
 use SilverStripe\ORM\DataList;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
+use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\ORM\FieldType\DBHTMLText;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
@@ -218,7 +219,7 @@ class Task extends DataObject
             return '';
         }
         $time = (int) strtotime((string) $this->DueDate);
-        $date = date('Y', $time) === date('Y') ? date('d.m.', $time) : date('d.m.Y', $time);
+        $date = date('Y', $time) === DBDatetime::now()->Format('y') ? date('d.m.', $time) : date('d.m.Y', $time);
         return $this->DueTime ? $date . ' ' . substr((string) $this->DueTime, 0, 5) : $date;
     }
 
@@ -258,7 +259,8 @@ class Task extends DataObject
      */
     public function isOverdue(): bool
     {
-        return $this->isDueKind() && !$this->IsDone && $this->DueDate && $this->DueDate < date('Y-m-d');
+        return $this->isDueKind() && !$this->IsDone && $this->DueDate
+            && $this->DueDate < DBDatetime::now()->Format('y-MM-dd');
     }
 
     /**
@@ -266,12 +268,12 @@ class Task extends DataObject
      */
     public function isDueToday(): bool
     {
-        return $this->isDueKind() && !$this->IsDone && $this->DueDate === date('Y-m-d');
+        return $this->isDueKind() && !$this->IsDone && $this->DueDate === DBDatetime::now()->Format('y-MM-dd');
     }
 
     public function isUpcoming(): bool
     {
-        return !$this->IsDone && $this->DueDate && $this->DueDate >= date('Y-m-d');
+        return !$this->IsDone && $this->DueDate && $this->DueDate >= DBDatetime::now()->Format('y-MM-dd');
     }
 
     /**
